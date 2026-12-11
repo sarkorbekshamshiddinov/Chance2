@@ -534,6 +534,19 @@ function showProfile() {
 
         </div>
 
+        <div class="profile-safety">
+            <select id="report-reason" aria-label="Report reason">
+                <option value="fake_profile">Fake profile</option>
+                <option value="inappropriate_photo">Inappropriate photo</option>
+                <option value="harassment">Harassment</option>
+                <option value="spam">Spam</option>
+                <option value="underage">Underage</option>
+                <option value="other">Other</option>
+            </select>
+            <button type="button" class="safety-btn" id="report-btn">Report</button>
+            <button type="button" class="safety-btn danger-btn" id="block-btn">Block</button>
+        </div>
+
     `;
 
 
@@ -542,6 +555,12 @@ function showProfile() {
 
     document.getElementById("like-btn")
         .addEventListener("click", likeProfile);
+
+    document.getElementById("block-btn")
+        .addEventListener("click", blockProfile);
+
+    document.getElementById("report-btn")
+        .addEventListener("click", reportProfile);
 
 }
 
@@ -653,6 +672,49 @@ function showMatch(profile) {
 
     });
 
+}
+
+
+// =====================================
+// BLOCK & REPORT (Fix 7) — uses the blocks / reports
+// tables from Phase 1. No new SQL needed.
+// =====================================
+
+async function blockProfile() {
+    if (currentProfileIndex >= profiles.length) return;
+    const profile = profiles[currentProfileIndex];
+    if (!confirm(`Block ${profile.name}? You won't see them again, and they won't see you.`)) return;
+    const client = getSupabase();
+    currentProfileIndex++;
+    showProfile();
+    try {
+        if (!client || !currentUserId) throw new Error("Not signed in.");
+        const { error } = await client.from("blocks").insert({ blocker_id: currentUserId, blocked_id: profile.id });
+        if (error) throw error;
+        showToast("Blocked. You won't see them again.");
+    } catch (error) {
+        console.error("Could not block.", error);
+        showToast("Could not block. Please try again.");
+    }
+}
+
+async function reportProfile() {
+    if (currentProfileIndex >= profiles.length) return;
+    const profile = profiles[currentProfileIndex];
+    const reason = document.getElementById("report-reason")?.value || "other";
+    if (!confirm(`Report ${profile.name} for "${reason.replaceAll("_", " ")}"?`)) return;
+    const client = getSupabase();
+    currentProfileIndex++;
+    showProfile();
+    try {
+        if (!client || !currentUserId) throw new Error("Not signed in.");
+        const { error } = await client.from("reports").insert({ reporter_id: currentUserId, reported_id: profile.id, reason });
+        if (error) throw error;
+        showToast("Thanks — your report was sent for review.");
+    } catch (error) {
+        console.error("Could not report.", error);
+        showToast("Could not send the report. Please try again.");
+    }
 }
 
 
@@ -1447,6 +1509,23 @@ function initializeLogout() {
             location.reload();
         });
 
+    });
+
+    // Fix 7: Delete account — two confirmations, then
+    // ChanceBackend.deleteMyData() deletes the profile data
+    // and signs the user out.
+    document.getElementById("delete-account-btn")?.addEventListener("click", async () => {
+        if (!confirm("Delete your Chance account and all your profile data? This can't be undone.")) return;
+        if (!confirm("Are you really sure? Your profile, photos, likes, matches and messages will be deleted.")) return;
+        try {
+            if (window.ChanceBackend && window.ChanceBackend.deleteMyData) {
+                await window.ChanceBackend.deleteMyData();
+            } else {
+                throw new Error("Delete is not available. Please refresh and try again.");
+            }
+        } catch (error) {
+            alert("Could not delete your account: " + (error.message || "Please try again."));
+        }
     });
 
 }

@@ -306,3 +306,53 @@ body.dark-mode .photo-preview-initial {
         min-width: 0;
     }
 }
+
+/* =====================================
+   BLOCK / REPORT + DELETE ACCOUNT (Fix 7)
+===================================== */
+.profile-safety {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    padding: 0 16px 18px;
+}
+.profile-safety select {
+    padding: 9px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--brown);
+    font: inherit;
+    max-width: 100%;
+}
+.safety-btn {
+    padding: 9px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--brown);
+    font-weight: 700;
+    cursor: pointer;
+}
+.danger-btn {
+    background: #B3402E;
+    border-color: #B3402E;
+    color: #FFFFFF;
+}
+.delete-account-btn {
+    background: #B3402E !important;
+    color: #FFFFFF !important;
+    margin-top: 10px;
+}
+.delete-account-note {
+    font-size: 13px;
+    color: var(--light-brown);
+    margin-top: 16px;
+}
+@media (max-width: 700px) {
+    .profile-safety select,
+    .profile-safety .safety-btn {
+        flex: 1 1 45%;
+    }
+}
