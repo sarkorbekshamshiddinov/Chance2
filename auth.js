@@ -340,7 +340,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     first_name: completedProfile.name,
                     age: Number(completedProfile.age),
                     location: completedProfile.location,
-                    avatar_url: completedProfile.image,
+                    avatar_url: completedProfile.image || null,
                     bio: completedProfile.bio,
                     interests: completedProfile.interests
                 }, { onConflict: "id" });
