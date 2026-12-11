@@ -93,72 +93,161 @@
     color: var(--brown);
 }
 
-/* Dark mode, redesigned (Fix 5): the old dark palette was a
-   muddy dark brown/red, which is what the phone screenshots
-   showed. This warm dark palette keeps the peach/terracotta
-   feeling, with readable light text. */
+/* Dark mode, redesigned again (Fix 8): the Fix 5 palette was
+   still muddy brown on phones. This one is a true warm dark
+   theme: near-black warm background, bright peach accents,
+   high-contrast cream text, terracotta buttons. */
 body.dark-mode {
-    --cream: #241A17;
-    --peach: #7A4A42;
-    --sage: #5A6B58;
-    --rose: #A67A72;
-    --brown: #F6E8DF;
-    --light-brown: #D8BFAF;
+    --cream: #201613;
+    --peach: #B06A5E;
+    --sage: #7A8A76;
+    --rose: #C98A7E;
+    --brown: #FFF1E8;
+    --light-brown: #E3C4B8;
     --terracotta: #E8A89A;
-    --white: #2E211D;
-    --card: #2E211D;
-    --background: #241A17;
-    --border: #4A352F;
-    --accent-card-text: #F6E8DF;
-    --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    --white: #2C1E19;
+    --card: #2C1E19;
+    --background: #201613;
+    --border: #5A3D36;
+    --accent-card-text: #FFF1E8;
+    --shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
 }
 body.dark-mode .sidebar {
-    background: var(--peach);
+    background: #3A2521;
+    border-right: 1px solid #5A3D36;
+}
+body.dark-mode .sidebar .logo,
+body.dark-mode .sidebar .nav-link,
+body.dark-mode .sidebar .sidebar-bottom {
+    color: #FFF1E8;
+}
+body.dark-mode .nav-link:hover {
+    background: rgba(232, 168, 154, 0.2);
 }
 body.dark-mode .nav-link.active {
-    background: var(--terracotta);
-    color: #241A17;
+    background: var(--peach);
+    color: #201613;
 }
 body.dark-mode .main-content {
-    background:
-        linear-gradient(180deg, rgba(122, 74, 66, 0.45), rgba(122, 74, 66, 0) 320px),
-        var(--background);
+    background: var(--background);
+}
+body.dark-mode .topbar {
+    background: #3A2521;
+}
+body.dark-mode .topbar h1,
+body.dark-mode .topbar p,
+body.dark-mode .topbar-profile strong,
+body.dark-mode .topbar-profile span {
+    color: #FFF1E8;
 }
 body.dark-mode .right-panel .right-card {
-    background: #332620;
-    border-color: rgba(122, 74, 66, 0.9);
+    background: #2C1E19;
+    border-color: #5A3D36;
+}
+body.dark-mode .right-panel .right-card h3,
+body.dark-mode .right-panel .right-card p,
+body.dark-mode .right-panel .right-card strong {
+    color: #FFF1E8;
 }
 body.dark-mode .message.received {
     background: #332620;
+    color: #FFF1E8;
+}
+body.dark-mode .message.sent {
+    background: #C77E76;
+    color: #FFFFFF;
 }
 body.dark-mode .home-hero {
-    background: var(--peach);
+    background: #B06A5E;
 }
 body.dark-mode .home-hero h2,
 body.dark-mode .home-hero p {
-    color: #F6E8DF;
+    color: #FFF1E8;
+}
+body.dark-mode .home-card {
+    background: #2C1E19;
+    border-color: #5A3D36;
+}
+body.dark-mode .home-card h3,
+body.dark-mode .home-card p {
+    color: #FFF1E8;
+}
+body.dark-mode .home-avatar {
+    background: #C77E76;
+    color: #FFFFFF;
 }
 body.dark-mode .home-interests span {
-    background: var(--peach);
-    color: #F6E8DF;
+    background: #B06A5E;
+    color: #FFF1E8;
+}
+body.dark-mode .home-stats strong {
+    color: #E8A89A;
 }
 body.dark-mode .photo-upload-card {
-    background: #2E211D;
-    border-color: var(--peach);
+    background: #2C1E19;
+    border-color: #B06A5E;
 }
 body.dark-mode .photo-preview {
-    background: var(--peach);
+    background: #B06A5E;
 }
 body.dark-mode .photo-preview-initial {
-    color: #F6E8DF;
+    color: #FFF1E8;
+}
+body.dark-mode .profile-info {
+    background: linear-gradient(180deg, rgba(176, 106, 94, 0.7), rgba(44, 30, 25, 0.95));
+}
+body.dark-mode .profile-info h2,
+body.dark-mode .profile-info p {
+    color: #FFF1E8;
+}
+body.dark-mode .discover-filters {
+    background: #3A2521;
+}
+body.dark-mode .discover-filters label,
+body.dark-mode .discover-filters .filter-status {
+    color: #FFF1E8;
+}
+body.dark-mode .discover-filters select {
+    background: #2C1E19;
+    color: #FFF1E8;
+    border-color: #5A3D36;
+}
+body.dark-mode .settings-card {
+    background: #2C1E19;
+    border-color: #5A3D36;
+}
+body.dark-mode .settings-card h2,
+body.dark-mode .settings-card h3,
+body.dark-mode .settings-card p,
+body.dark-mode .settings-card label {
+    color: #FFF1E8;
+}
+body.dark-mode .chat-header {
+    background: #3A2521;
+}
+body.dark-mode .chat-header h3,
+body.dark-mode .chat-header p {
+    color: #FFF1E8;
+}
+/* Never show a broken-image icon in the top bar when there is no photo */
+.topbar-avatar img[hidden],
+.topbar-avatar img[src=""],
+#popover-avatar[src=""] {
+    display: none !important;
 }
 @media (max-width: 700px) {
     body.dark-mode .topbar {
-        background: var(--peach);
+        background: #3A2521;
     }
     body.dark-mode .topbar h1,
     body.dark-mode .topbar p {
-        color: #F6E8DF;
+        color: #FFF1E8;
+    }
+    body.dark-mode .sidebar {
+        background: #3A2521 !important;
+    }
+    body.dark-mode .navigation {
+        background: #3A2521;
     }
 }
 

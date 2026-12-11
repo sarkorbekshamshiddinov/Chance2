@@ -1110,7 +1110,12 @@ function scrollChatToBottom() {
 // =====================================
 
 function renderHome() {
-    const name = currentUser.name || "Chance User";
+    // Prefer the saved profile (localStorage) over the default
+    // "Chance User" — on a fresh page load currentUser is still
+    // the default until auth finishes, which is why Home showed
+    // "Chance User" / "C" instead of jamshid / "J".
+    const savedProfile = (() => { try { return JSON.parse(localStorage.getItem("chanceUser")) || {}; } catch { return {}; } })();
+    const name = savedProfile.name || currentUser.name || "Chance User";
     const greeting = document.getElementById("home-greeting");
     if (greeting) greeting.textContent = "Welcome back, " + name;
     const nameEl = document.getElementById("home-name");
