@@ -5,12 +5,9 @@
 // =====================================
 
 document.addEventListener("DOMContentLoaded", () => {
-    const avatarOptions = [
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300",
-        "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300",
-        "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=300",
-        "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=300"
-    ];
+    // No stock avatars of real people. See onboarding.js:
+    // a user must upload a photo of themselves, or use initials.
+    const avatarOptions = [];
 
     const interestOptions = [
         "Travel", "Photography", "Music", "Technology", "Art", "Sports",
@@ -28,7 +25,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (!avatarGrid || !interestGrid || !saveButton) return;
 
-    let selectedAvatar = avatarOptions[0];
+    let selectedAvatar = ""; // no default avatar — user must choose
     let selectedInterests = [];
 
     const $ = id => document.getElementById(id);
@@ -66,26 +63,37 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function generateAvatars() {
+        // Replace the old stock-face grid with an upload control.
+        // The grid element in index.html becomes the upload area.
         avatarGrid.innerHTML = "";
-        avatarOptions.forEach((avatar, index) => {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "settings-avatar-option";
-            button.innerHTML = `<img src="${avatar}" alt="Demo avatar ${index + 1}">`;
-            button.addEventListener("click", () => {
-                selectedAvatar = avatar;
-                updateAvatarSelection();
+        const label = document.createElement("label");
+        label.className = "settings-avatar-option";
+        label.style.display = "block";
+        label.style.padding = "12px";
+        label.innerHTML = `
+            <span>Upload a photo of yourself</span><br>
+            <small>JPEG, PNG or WebP, max 5 MB. Do not use a photo of someone else.</small><br>
+            <input type="file" id="settings-photo-upload" accept="image/jpeg,image/png,image/webp" style="margin-top:8px;max-width:100%;">`;
+        avatarGrid.appendChild(label);
+        const input = label.querySelector("#settings-photo-upload");
+        if (input) {
+            input.addEventListener("change", async () => {
+                const file = input.files && input.files[0];
+                if (!file || !window.ChanceBackend) return;
+                try {
+                    const result = await window.ChanceBackend.uploadProfilePhoto(file);
+                    selectedAvatar = result.url;
+                    updateAvatarSelection();
+                } catch (error) {
+                    alert(error.message || "Photo upload failed.");
+                }
             });
-            avatarGrid.appendChild(button);
-        });
+        }
     }
 
     function updateAvatarSelection() {
         const preview = $("settings-avatar-preview");
-        if (preview) preview.src = selectedAvatar;
-        document.querySelectorAll(".settings-avatar-option").forEach((button, index) => {
-            button.classList.toggle("selected", avatarOptions[index] === selectedAvatar);
-        });
+        if (preview) { preview.src = selectedAvatar || ""; preview.hidden = !selectedAvatar; }
     }
 
     function generateInterests() {
@@ -119,7 +127,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const location = profile.location || "Not set";
         const bio = profile.bio || "No bio added yet.";
         const interests = Array.isArray(profile.interests) ? profile.interests : [];
-        const image = profile.image || avatarOptions[0];
+        const image = profile.image || ""; // no stock face fallback
 
         const topbarName = $("topbar-name");
         if (topbarName) topbarName.textContent = name;
@@ -166,7 +174,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if ($("settings-location")) $("settings-location").value = profile.location || locationOptions[0];
         if ($("settings-bio")) $("settings-bio").value = profile.bio || "";
 
-        selectedAvatar = avatarOptions.includes(profile.image) ? profile.image : avatarOptions[0];
+        selectedAvatar = typeof profile.image === "string" && profile.image ? profile.image : "";
         selectedInterests = Array.isArray(profile.interests)
             ? profile.interests.filter(item => interestOptions.includes(item))
             : [];
