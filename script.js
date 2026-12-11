@@ -1175,10 +1175,120 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.addEventListener("click", () => openPage(btn.dataset.goto));
     });
     const editBtn = document.getElementById("home-edit-profile");
-    if (editBtn) editBtn.addEventListener("click", () => openPage("settings"));
+    if (editBtn) editBtn.addEventListener("click", toggleHomeEdit);
+    const saveBtn = document.getElementById("home-edit-save");
+    if (saveBtn) saveBtn.addEventListener("click", saveHomeEdit);
+    const cancelBtn = document.getElementById("home-edit-cancel");
+    if (cancelBtn) cancelBtn.addEventListener("click", () => {
+        const card = document.getElementById("home-edit-card");
+        if (card) card.hidden = true;
+    });
+    initHomeEditForm();
     // Render home on first load, once the user is known.
     setTimeout(renderHome, 500);
 });
+
+
+// =====================================
+// EDIT PROFILE ON HOME (Fix 15)
+// The edit form lives on Home itself, so the user
+// doesn't have to go to Settings to change their
+// name, age, location, bio or interests.
+// =====================================
+
+const HOME_INTERESTS = ["Travel", "Photography", "Music", "Technology", "Art", "Sports", "Books", "Nature", "Movies", "Cooking", "Gaming", "Fitness"];
+let homeEditInterests = [];
+
+function getSavedProfile() {
+    try { return JSON.parse(localStorage.getItem("chanceUser")) || {}; } catch { return {}; }
+}
+
+function initHomeEditForm() {
+    const ageEl = document.getElementById("home-edit-age");
+    if (ageEl && !ageEl.options.length) {
+        for (let age = 18; age <= 100; age++) {
+            const opt = document.createElement("option");
+            opt.value = String(age);
+            opt.textContent = String(age);
+            ageEl.appendChild(opt);
+        }
+    }
+    const grid = document.getElementById("home-edit-interests");
+    if (grid && !grid.children.length) {
+        HOME_INTERESTS.forEach(interest => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "settings-interest-btn";
+            btn.textContent = interest;
+            btn.addEventListener("click", () => {
+                const i = homeEditInterests.indexOf(interest);
+                if (i >= 0) homeEditInterests.splice(i, 1);
+                else homeEditInterests.push(interest);
+                btn.classList.toggle("selected", homeEditInterests.includes(interest));
+            });
+            grid.appendChild(btn);
+        });
+    }
+}
+
+function toggleHomeEdit() {
+    const card = document.getElementById("home-edit-card");
+    if (!card) return;
+    if (!card.hidden) { card.hidden = true; return; }
+    const profile = getSavedProfile();
+    const nameEl = document.getElementById("home-edit-name");
+    if (nameEl) nameEl.value = profile.name || currentUser.name || "";
+    const ageEl = document.getElementById("home-edit-age");
+    if (ageEl) ageEl.value = String(profile.age || 18);
+    const locEl = document.getElementById("home-edit-location");
+    if (locEl) locEl.value = profile.location || "Warsaw, Poland";
+    const bioEl = document.getElementById("home-edit-bio");
+    if (bioEl) bioEl.value = profile.bio || "";
+    homeEditInterests = Array.isArray(profile.interests) ? [...profile.interests] : [];
+    document.querySelectorAll("#home-edit-interests .settings-interest-btn").forEach(btn => {
+        btn.classList.toggle("selected", homeEditInterests.includes(btn.textContent));
+    });
+    card.hidden = false;
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function saveHomeEdit() {
+    const name = document.getElementById("home-edit-name")?.value.trim();
+    if (!name) { alert("Please enter a display name."); return; }
+    const age = document.getElementById("home-edit-age")?.value || "18";
+    const location = document.getElementById("home-edit-location")?.value || "Warsaw, Poland";
+    const bio = document.getElementById("home-edit-bio")?.value.trim() || "";
+    const profile = { ...getSavedProfile(), name, age, location, bio, interests: [...homeEditInterests] };
+    localStorage.setItem("chanceUser", JSON.stringify(profile));
+    currentUser.name = name;
+    currentUser.bio = bio;
+    document.dispatchEvent(new CustomEvent("chance:profileUpdated", { detail: profile }));
+    const msg = document.getElementById("home-edit-message");
+    try {
+        if (window.ChanceBackend) {
+            await window.ChanceBackend.saveProfile({
+                first_name: name,
+                age: Number(age),
+                location,
+                avatar_url: profile.image || null,
+                bio,
+                interests: [...homeEditInterests]
+            });
+        }
+    } catch (error) {
+        console.error("Could not save profile to Supabase.", error);
+        if (msg) { msg.textContent = "Saved locally — Supabase save failed."; msg.classList.add("show"); }
+        renderHome();
+        return;
+    }
+    if (msg) { msg.textContent = "✓ Profile updated successfully!"; msg.classList.add("show"); }
+    setTimeout(() => {
+        const card = document.getElementById("home-edit-card");
+        if (card) card.hidden = true;
+        if (msg) msg.classList.remove("show");
+    }, 1200);
+    renderHome();
+}
 
 
 function openPage(pageName) {

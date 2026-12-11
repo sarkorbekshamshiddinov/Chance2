@@ -164,6 +164,44 @@
                     <button type="button" class="auth-primary-btn" id="home-edit-profile">Edit my profile</button>
                 </div>
 
+                <div class="home-card home-edit-card" id="home-edit-card" hidden>
+                    <h3>Edit my profile</h3>
+                    <div class="settings-form">
+                        <div class="form-group">
+                            <label for="home-edit-name">Display Name</label>
+                            <input type="text" id="home-edit-name" maxlength="30" placeholder="Enter your name">
+                        </div>
+                        <div class="settings-form-row">
+                            <div class="form-group">
+                                <label for="home-edit-age">Age</label>
+                                <select id="home-edit-age"></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="home-edit-location">Location</label>
+                                <select id="home-edit-location">
+                                    <option>Warsaw, Poland</option>
+                                    <option>London, United Kingdom</option>
+                                    <option>Paris, France</option>
+                                    <option>Berlin, Germany</option>
+                                    <option>New York, USA</option>
+                                    <option>Tokyo, Japan</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="home-edit-bio">About Me</label>
+                            <textarea id="home-edit-bio" maxlength="200" placeholder="Write something about yourself..."></textarea>
+                        </div>
+                        <div class="settings-interests-section">
+                            <label>My Interests</label>
+                            <div class="settings-interest-grid" id="home-edit-interests"></div>
+                        </div>
+                        <button type="button" class="settings-save-btn" id="home-edit-save">Save Changes</button>
+                        <button type="button" class="auth-secondary-btn" id="home-edit-cancel">Cancel</button>
+                        <p id="home-edit-message" class="settings-save-message"></p>
+                    </div>
+                </div>
+
                 <div class="home-card">
                     <h3>Your numbers</h3>
                     <div class="home-stats">
