@@ -93,21 +93,73 @@
     color: var(--brown);
 }
 
-/* Dark mode: keep the same idea, just darker peach */
+/* Dark mode, redesigned (Fix 5): the old dark palette was a
+   muddy dark brown/red, which is what the phone screenshots
+   showed. This warm dark palette keeps the peach/terracotta
+   feeling, with readable light text. */
+body.dark-mode {
+    --cream: #241A17;
+    --peach: #7A4A42;
+    --sage: #5A6B58;
+    --rose: #A67A72;
+    --brown: #F6E8DF;
+    --light-brown: #D8BFAF;
+    --terracotta: #E8A89A;
+    --white: #2E211D;
+    --card: #2E211D;
+    --background: #241A17;
+    --border: #4A352F;
+    --accent-card-text: #F6E8DF;
+    --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
 body.dark-mode .sidebar {
     background: var(--peach);
 }
+body.dark-mode .nav-link.active {
+    background: var(--terracotta);
+    color: #241A17;
+}
 body.dark-mode .main-content {
     background:
-        linear-gradient(180deg, rgba(73, 60, 61, 0.6), rgba(73, 60, 61, 0) 320px),
+        linear-gradient(180deg, rgba(122, 74, 66, 0.45), rgba(122, 74, 66, 0) 320px),
         var(--background);
 }
 body.dark-mode .right-panel .right-card {
-    background: #33292B;
-    border-color: rgba(73, 60, 61, 0.9);
+    background: #332620;
+    border-color: rgba(122, 74, 66, 0.9);
 }
 body.dark-mode .message.received {
-    background: #33292B;
+    background: #332620;
+}
+body.dark-mode .home-hero {
+    background: var(--peach);
+}
+body.dark-mode .home-hero h2,
+body.dark-mode .home-hero p {
+    color: #F6E8DF;
+}
+body.dark-mode .home-interests span {
+    background: var(--peach);
+    color: #F6E8DF;
+}
+body.dark-mode .photo-upload-card {
+    background: #2E211D;
+    border-color: var(--peach);
+}
+body.dark-mode .photo-preview {
+    background: var(--peach);
+}
+body.dark-mode .photo-preview-initial {
+    color: #F6E8DF;
+}
+@media (max-width: 700px) {
+    body.dark-mode .topbar {
+        background: var(--peach);
+    }
+    body.dark-mode .topbar h1,
+    body.dark-mode .topbar p {
+        color: #F6E8DF;
+    }
 }
 
 /* =====================================
