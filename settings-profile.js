@@ -129,13 +129,13 @@ document.addEventListener("DOMContentLoaded", () => {
         const interests = Array.isArray(profile.interests) ? profile.interests : [];
         const image = profile.image || ""; // no stock face fallback
 
-        const topbarName = $("topbar-name");
-        if (topbarName) topbarName.textContent = name;
-
-        const initial = $("topbar-avatar-initial");
+        // Fix 10: the profile avatar now lives in the sidebar header
+        // (top-right circle), not in the main section. Photo if the
+        // user uploaded one, otherwise their initial.
+        const initial = $("sidebar-avatar-initial");
         if (initial) initial.textContent = name.charAt(0).toUpperCase();
 
-        const topbarImage = $("topbar-avatar-image");
+        const topbarImage = $("sidebar-avatar-image");
         if (topbarImage) {
             topbarImage.src = image;
             topbarImage.hidden = !profile.image;
@@ -243,7 +243,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function setupProfilePopover() {
-        const trigger = $("topbar-profile-button");
+        const trigger = $("sidebar-avatar-button");
         const popover = $("profile-popover");
         if (!trigger || !popover) return;
 

@@ -65,6 +65,40 @@
 
             <span>chance<span class="logo-dot">.</span></span>
 
+            <div class="sidebar-avatar-wrap">
+                <button type="button" class="sidebar-avatar" id="sidebar-avatar-button"
+                        aria-expanded="false" aria-controls="profile-popover" aria-label="My profile">
+                    <img id="sidebar-avatar-image" src="" alt="" hidden>
+                    <span id="sidebar-avatar-initial">C</span>
+                </button>
+
+                <section class="profile-popover" id="profile-popover" hidden
+                         aria-label="Demo profile information">
+                    <div class="profile-popover-heading">
+                        <img id="popover-avatar" src="" alt="Demo profile avatar">
+                        <div>
+                            <h3 id="popover-name">Chance User</h3>
+                            <p>Demo Account · 18+ Concept</p>
+                        </div>
+                    </div>
+                    <div class="profile-popover-details">
+                        <div><span>Age</span><strong id="popover-age">Not set</strong></div>
+                        <div><span>Location</span><strong id="popover-location">Not set</strong></div>
+                    </div>
+                    <div class="profile-popover-bio">
+                        <span>About me</span>
+                        <p id="popover-bio">No bio added yet.</p>
+                    </div>
+                    <div class="profile-popover-interests">
+                        <span>Interests</span>
+                        <div id="popover-interests"></div>
+                    </div>
+                    <button type="button" class="profile-popover-edit" id="profile-edit-button">
+                        Edit profile in Settings
+                    </button>
+                </section>
+            </div>
+
         </div>
 
 
@@ -141,46 +175,6 @@
             <div>
                 <h1 id="page-title">Welcome to Chance</h1>
                 <p id="page-subtitle">Discover new connections.</p>
-            </div>
-
-            <div class="topbar-profile-wrap">
-                <button type="button" class="topbar-profile" id="topbar-profile-button"
-                        aria-expanded="false" aria-controls="profile-popover">
-                    <div class="topbar-avatar" id="topbar-avatar">
-                        <img id="topbar-avatar-image" src="" alt="" hidden>
-                        <span id="topbar-avatar-initial">C</span>
-                    </div>
-                    <div class="topbar-profile-text">
-                        <strong id="topbar-name">Chance User</strong>
-                        <span>Demo Account · View profile</span>
-                    </div>
-                </button>
-
-                <section class="profile-popover" id="profile-popover" hidden
-                         aria-label="Demo profile information">
-                    <div class="profile-popover-heading">
-                        <img id="popover-avatar" src="" alt="Demo profile avatar">
-                        <div>
-                            <h3 id="popover-name">Chance User</h3>
-                            <p>Demo Account · 18+ Concept</p>
-                        </div>
-                    </div>
-                    <div class="profile-popover-details">
-                        <div><span>Age</span><strong id="popover-age">Not set</strong></div>
-                        <div><span>Location</span><strong id="popover-location">Not set</strong></div>
-                    </div>
-                    <div class="profile-popover-bio">
-                        <span>About me</span>
-                        <p id="popover-bio">No bio added yet.</p>
-                    </div>
-                    <div class="profile-popover-interests">
-                        <span>Interests</span>
-                        <div id="popover-interests"></div>
-                    </div>
-                    <button type="button" class="profile-popover-edit" id="profile-edit-button">
-                        Edit profile in Settings
-                    </button>
-                </section>
             </div>
 
         </header>

@@ -1347,10 +1347,10 @@ function initializeProfileSettings() {
 // =====================================
 
 function updateTopbar() {
-
-    document.getElementById("topbar-name").textContent =
-        currentUser.name;
-
+    // Fix 10: no topbar profile name any more — the avatar circle
+    // in the sidebar header shows the initial instead.
+    const initial = document.getElementById("sidebar-avatar-initial");
+    if (initial) initial.textContent = (currentUser.name || "C").charAt(0).toUpperCase();
 }
 // =====================================
 // UPDATE CURRENT USER
