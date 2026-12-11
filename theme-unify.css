@@ -248,3 +248,61 @@ body.dark-mode .photo-preview-initial {
         width: 130px; height: 130px;
     }
 }
+
+/* =====================================
+   DISCOVER FILTERS (Fix 6)
+===================================== */
+.discover-filters {
+    background: var(--peach);
+    border-radius: 20px;
+    padding: 16px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+.discover-filters label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--brown);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.discover-filters select {
+    padding: 9px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--brown);
+    font: inherit;
+}
+.discover-filters .auth-primary-btn,
+.discover-filters .auth-secondary-btn {
+    width: auto;
+    padding: 10px 18px;
+    margin: 0;
+}
+.discover-filters .filter-status {
+    width: 100%;
+    font-size: 13px;
+    color: var(--brown);
+    opacity: 0.85;
+    margin: 0;
+}
+@media (max-width: 700px) {
+    .discover-filters {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .discover-filters .auth-primary-btn,
+    .discover-filters .auth-secondary-btn {
+        width: 100%;
+    }
+    .discover-filters select {
+        flex: 1;
+        min-width: 0;
+    }
+}

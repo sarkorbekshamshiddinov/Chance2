@@ -188,6 +188,76 @@ function formatMessageTime(iso) {
     return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+
+// =====================================
+// DISCOVER FILTERS (Fix 6) — client-side, no SQL needed.
+// Filters by age and location after profiles load, so it
+// works with the RPC and with the direct-query fallback.
+// =====================================
+let discoverFilters = { minAge: 18, maxAge: 100, location: "" };
+try {
+    const saved = JSON.parse(localStorage.getItem("chanceDiscoverFilters") || "null");
+    if (saved) discoverFilters = { minAge: Number(saved.minAge) || 18, maxAge: Number(saved.maxAge) || 100, location: saved.location || "" };
+} catch { /* keep defaults */ }
+
+function matchesDiscoverFilters(profile) {
+    const age = Number(profile.age);
+    if (profile.age != null && (age < discoverFilters.minAge || age > discoverFilters.maxAge)) return false;
+    if (discoverFilters.location && profile.location !== discoverFilters.location) return false;
+    return true;
+}
+
+function applyDiscoverFiltersToList(list) {
+    return (list || []).filter(matchesDiscoverFilters);
+}
+
+function initDiscoverFilters() {
+    const minEl = document.getElementById("filter-min-age");
+    const maxEl = document.getElementById("filter-max-age");
+    const locEl = document.getElementById("filter-location");
+    const statusEl = document.getElementById("filter-status");
+    if (!minEl || !maxEl || !locEl) return;
+    const fillAges = (el, selected) => {
+        el.innerHTML = "";
+        for (let a = 18; a <= 100; a++) {
+            const o = document.createElement("option");
+            o.value = String(a); o.textContent = String(a);
+            if (a === selected) o.selected = true;
+            el.appendChild(o);
+        }
+    };
+    fillAges(minEl, discoverFilters.minAge);
+    fillAges(maxEl, discoverFilters.maxAge);
+    locEl.value = discoverFilters.location || "";
+    const updateStatus = () => {
+        if (statusEl) {
+            const active = discoverFilters.location || discoverFilters.minAge !== 18 || discoverFilters.maxAge !== 100;
+            statusEl.textContent = active
+                ? `Showing ages ${discoverFilters.minAge}–${discoverFilters.maxAge}` + (discoverFilters.location ? ` in ${discoverFilters.location}` : "") + ` — ${profiles.length} profile(s) match.`
+                : "";
+        }
+    };
+    document.getElementById("apply-filters-btn")?.addEventListener("click", async () => {
+        const min = Number(minEl.value), max = Number(maxEl.value);
+        if (min > max) { alert("Minimum age can't be higher than maximum age."); return; }
+        discoverFilters = { minAge: min, maxAge: max, location: locEl.value || "" };
+        localStorage.setItem("chanceDiscoverFilters", JSON.stringify(discoverFilters));
+        await loadDiscoverProfiles();
+        updateStatus();
+        if (!profiles.length) showToast("No profiles match those filters. Try widening them.");
+    });
+    document.getElementById("clear-filters-btn")?.addEventListener("click", async () => {
+        discoverFilters = { minAge: 18, maxAge: 100, location: "" };
+        localStorage.removeItem("chanceDiscoverFilters");
+        fillAges(minEl, 18); fillAges(maxEl, 100); locEl.value = "";
+        await loadDiscoverProfiles();
+        updateStatus();
+    });
+    // Keep status fresh whenever Discover is shown.
+    document.querySelectorAll('[data-page="discover"]').forEach(l => l.addEventListener("click", () => setTimeout(updateStatus, 300)));
+    updateStatus();
+}
+
 async function loadDiscoverProfiles() {
     const client = getSupabase();
     if (!client || !currentUserId || profilesLoading) return;
@@ -196,7 +266,7 @@ async function loadDiscoverProfiles() {
         // Preferred: secure RPC from supabase-002-phase2.sql
         const { data, error } = await client.rpc("get_discover_profiles", { p_limit: 20 });
         if (error) throw error;
-        profiles = (data || []).map(normalizeProfile);
+        profiles = applyDiscoverFiltersToList((data || []).map(normalizeProfile));
         currentProfileIndex = 0;
         profilesLoaded = true;
     } catch (error) {
@@ -218,7 +288,7 @@ async function loadDiscoverProfiles() {
             profiles = [];
         } else {
             const seen = new Set([...likedProfiles, ...skippedProfiles]);
-            profiles = (data || []).map(normalizeProfile).filter(p => !seen.has(p.id));
+            profiles = applyDiscoverFiltersToList((data || []).map(normalizeProfile).filter(p => !seen.has(p.id)));
             currentProfileIndex = 0;
             profilesLoaded = true;
         }
@@ -1449,6 +1519,8 @@ function initializeApp() {
 
 
     initializeProfileSettings();
+
+    initDiscoverFilters();
 
     initializeDarkMode();
 
