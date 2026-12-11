@@ -4,24 +4,13 @@
 
 window.ChanceOnboarding = (() => {
 
-    const avatars = [
-        {
-            id: "avatar1",
-            image: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300"
-        },
-        {
-            id: "avatar2",
-            image: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300"
-        },
-        {
-            id: "avatar3",
-            image: "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=300"
-        },
-        {
-            id: "avatar4",
-            image: "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=300"
-        }
-    ];
+    // No stock avatars. The old code offered 4 Unsplash photos of
+    // real people as "avatars" — a user picking one would be
+    // showing someone else's face as their own. That is
+    // impersonation / catfishing, and it is wrong for a real
+    // dating app. Users must upload a photo of themselves,
+    // or use their initials (no face) until they do.
+    const avatars = [];
 
     const interests = [
         "Travel",
@@ -54,7 +43,7 @@ window.ChanceOnboarding = (() => {
 
     const stepNames = [
         "Basic Info",
-        "Avatar",
+        "Your Photo",
         "About Me",
         "Interests",
         "Review"
@@ -70,11 +59,15 @@ window.ChanceOnboarding = (() => {
         container = authScreen;
         onComplete = completeCallback;
 
+        // Fix: no defaults. Age, location and avatar used to be
+        // pre-filled (18, Warsaw, first avatar), so a user who
+        // skipped those steps still got them saved as if chosen.
         profile = {
             name: userName,
-            age: "18",
-            location: "Warsaw, Poland",
-            image: avatars[0].image,
+            age: "",
+            location: "",
+            image: "",
+            useInitials: false,
             bio: "",
             interests: []
         };
@@ -308,6 +301,8 @@ window.ChanceOnboarding = (() => {
 
                 <select id="onboarding-age">
 
+                    <option value="" disabled ${!profile.age ? "selected" : ""}>Select your age</option>
+
                     ${Array.from({ length: 83 }, (_, index) => {
 
                         const age = index + 18;
@@ -334,6 +329,8 @@ window.ChanceOnboarding = (() => {
                 <label>Demo Location</label>
 
                 <select id="onboarding-location">
+
+                    <option value="" disabled ${!profile.location ? "selected" : ""}>Select your location</option>
 
                     ${locations.map(location => `
 
@@ -363,29 +360,23 @@ window.ChanceOnboarding = (() => {
 
         return `
 
-            <h2>Choose Your Avatar</h2>
+            <h2>Add Your Photo</h2>
 
             <p class="onboarding-description">
-                Select one of the fictional demo avatars.
+                Upload a clear photo of yourself. Do not use a photo of someone else — other people will think that person is you.
             </p>
 
-            <div class="avatar-grid">
+            <div class="onboarding-field">
+                <label for="onboarding-photo">Your photo (JPEG, PNG or WebP, max 5 MB)</label>
+                <input type="file" id="onboarding-photo" accept="image/jpeg,image/png,image/webp" capture="user">
+                <p class="auth-hint" id="onboarding-photo-status">${profile.image ? "Photo uploaded." : "No photo uploaded yet."}</p>
+                ${profile.image ? `<img src="${escapeHTML(profile.image)}" alt="Your uploaded photo" style="width:120px;height:120px;object-fit:cover;border-radius:50%;margin-top:10px;">` : ""}
+                ${profile.useInitials ? `<p class="auth-hint">Using your initials for now — no photo.</p>` : ""}
+            </div>
 
-                ${avatars.map(avatar => `
-
-                    <button
-                        type="button"
-                        class="avatar-option ${profile.image === avatar.image ? "selected" : ""}"
-                        data-avatar="${avatar.id}">
-
-                        <img
-                            src="${avatar.image}"
-                            alt="Demo avatar">
-
-                    </button>
-
-                `).join("")}
-
+            <div class="onboarding-field">
+                <button type="button" class="auth-secondary-btn" id="onboarding-use-initials">Use my initials instead</button>
+                <p class="auth-hint">Initials show just the first letter of your name. No face, no other person.</p>
             </div>
 
         `;
@@ -474,9 +465,9 @@ window.ChanceOnboarding = (() => {
 
             <div class="review-profile">
 
-                <img
-                    src="${profile.image}"
-                    alt="Selected demo avatar">
+                ${profile.image
+                    ? `<img src="${escapeHTML(profile.image)}" alt="Your photo">`
+                    : `<div style="width:120px;height:120px;border-radius:50%;background:#F6CDBD;display:grid;place-items:center;font-size:48px;font-weight:800;margin:0 auto;">${escapeHTML((profile.name || "C").charAt(0).toUpperCase())}</div><p class="auth-hint">Using initials — no photo yet.</p>`}
 
                 <h3>${escapeHTML(profile.name)}</h3>
 
@@ -535,6 +526,17 @@ window.ChanceOnboarding = (() => {
 
                 if (!saveCurrentStep()) return;
 
+                // Fix: require an explicit photo OR explicit initials.
+                // No stock face is ever chosen for the user.
+                if (currentStep === 1 && !profile.image && !profile.useInitials) {
+                    alert("Upload a photo of yourself, or choose 'Use my initials instead'.");
+                    return;
+                }
+                if (currentStep === 3 && profile.interests.length === 0) {
+                    alert("Please choose at least 1 interest.");
+                    return;
+                }
+
                 if (currentStep < 4) {
 
                     currentStep++;
@@ -550,24 +552,39 @@ window.ChanceOnboarding = (() => {
             });
 
 
-        document.querySelectorAll("[data-avatar]")
-            .forEach(button => {
-
-                button.addEventListener("click", () => {
-
-                    const selected = avatars.find(
-                        avatar => avatar.id === button.dataset.avatar
-                    );
-
-                    if (!selected) return;
-
-                    profile.image = selected.image;
-
+        const photoInput = document.getElementById("onboarding-photo");
+        if (photoInput) {
+            photoInput.addEventListener("change", async () => {
+                const file = photoInput.files && photoInput.files[0];
+                if (!file) return;
+                const status = document.getElementById("onboarding-photo-status");
+                if (status) status.textContent = "Uploading…";
+                try {
+                    let url = "";
+                    if (window.ChanceBackend && window.ChanceBackend.uploadProfilePhoto) {
+                        const result = await window.ChanceBackend.uploadProfilePhoto(file);
+                        url = result.url;
+                    } else {
+                        throw new Error("Photo upload is not available yet. Please refresh and try again.");
+                    }
+                    profile.image = url;
+                    profile.useInitials = false;
                     render();
-
-                });
-
+                } catch (error) {
+                    if (status) status.textContent = error.message || "Photo upload failed.";
+                    alert(error.message || "Photo upload failed.");
+                }
             });
+        }
+
+        const initialsButton = document.getElementById("onboarding-use-initials");
+        if (initialsButton) {
+            initialsButton.addEventListener("click", () => {
+                profile.image = "";
+                profile.useInitials = true;
+                render();
+            });
+        }
 
 
         document.querySelectorAll("[data-interest]")
@@ -621,8 +638,18 @@ window.ChanceOnboarding = (() => {
             profile.age =
                 document.getElementById("onboarding-age").value;
 
+            if (!profile.age) {
+                alert("Please select your age.");
+                return false;
+            }
+
             profile.location =
                 document.getElementById("onboarding-location").value;
+
+            if (!profile.location) {
+                alert("Please select your location.");
+                return false;
+            }
 
         }
 
