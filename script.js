@@ -1,0 +1,1430 @@
+// =====================================
+// CHANCE — REAL APPLICATION (Phase 2)
+// Profiles, likes, matches and messages now come from Supabase.
+// No demo profiles. No fake likes or messages.
+// =====================================
+
+// Discover candidates loaded from Supabase (see loadDiscoverProfiles).
+// Shape: { id (uuid), name, age, location, bio, interests[], image }
+let profiles = [];
+let profilesLoading = false;
+let profilesLoaded = false;
+
+let currentUserId = null;
+
+
+// =====================================
+// APPLICATION STATE
+// =====================================
+
+let currentProfileIndex = 0;
+
+let likedProfiles = [];
+
+let skippedProfiles = [];
+
+// Matches: { match_id (uuid), id (other user's uuid), name, age,
+//            location, bio, interests[], image }
+let matches = [];
+
+// conversations[match_id] = [{ sender: "me"|"them", text, time }]
+let conversations = {};
+
+let activeConversationId = null;
+let activeMatchId = null;
+let realtimeChannel = null;
+
+
+let currentUser = {
+
+    name: "Chance User",
+
+    bio: ""
+
+};
+
+
+let settings = {
+
+    darkMode: false,
+
+    matchNotifications: true,
+
+    messageNotifications: true,
+
+    profileVisibility: true
+
+};
+
+
+// =====================================
+// LOCAL STORAGE
+// =====================================
+
+function saveSettings() {
+
+    localStorage.setItem(
+        "chanceSettings",
+        JSON.stringify(settings)
+    );
+
+}
+
+
+function loadSettings() {
+
+    const savedSettings = localStorage.getItem("chanceSettings");
+
+    if (savedSettings) {
+
+        try {
+
+            settings = {
+                ...settings,
+                ...JSON.parse(savedSettings)
+            };
+
+        } catch (error) {
+
+            console.error("Could not load settings.", error);
+
+        }
+
+    }
+
+}
+
+
+function saveUserProfile() {
+
+    localStorage.setItem(
+        "chanceUser",
+        JSON.stringify(currentUser)
+    );
+
+}
+
+
+function loadUserProfile() {
+
+    const savedUser = localStorage.getItem("chanceUser");
+
+    if (savedUser) {
+
+        try {
+
+            currentUser = {
+                ...currentUser,
+                ...JSON.parse(savedUser)
+            };
+
+        } catch (error) {
+
+            console.error("Could not load profile.", error);
+
+        }
+
+    }
+
+}
+
+
+// =====================================
+// HTML ESCAPE
+// =====================================
+
+function escapeHTML(value) {
+
+    return String(value).replace(/[&<>"']/g, character => {
+
+        const entities = {
+
+            "&": "&amp;",
+
+            "<": "&lt;",
+
+            ">": "&gt;",
+
+            '"': "&quot;",
+
+            "'": "&#039;"
+
+        };
+
+        return entities[character];
+
+    });
+
+}
+
+
+// =====================================
+// PHASE 2 — SUPABASE DATA LAYER
+// =====================================
+
+function getSupabase() {
+    return window.ChanceSupabase || null;
+}
+
+function normalizeInterests(value) {
+    if (Array.isArray(value)) return value.filter(v => typeof v === "string");
+    return [];
+}
+
+function normalizeProfile(row) {
+    return {
+        id: row.id,
+        name: row.first_name || "Chance User",
+        age: row.age,
+        location: row.location || "",
+        bio: row.bio || "",
+        interests: normalizeInterests(row.interests),
+        image: row.avatar_url || ""
+    };
+}
+
+function formatMessageTime(iso) {
+    if (!iso) return "";
+    return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+async function loadDiscoverProfiles() {
+    const client = getSupabase();
+    if (!client || !currentUserId || profilesLoading) return;
+    profilesLoading = true;
+    try {
+        // Preferred: secure RPC from supabase-002-phase2.sql
+        const { data, error } = await client.rpc("get_discover_profiles", { p_limit: 20 });
+        if (error) throw error;
+        profiles = (data || []).map(normalizeProfile);
+        currentProfileIndex = 0;
+        profilesLoaded = true;
+    } catch (error) {
+        // Fallback if the Phase 2 SQL has not been run yet:
+        // direct query, filtered in the client. Less private than
+        // the RPC (it still respects RLS), but keeps the app working.
+        console.warn("Discover RPC failed, using direct query.", error);
+        const { data, error: qError } = await client
+            .from("profiles")
+            .select("id, first_name, age, location, avatar_url, bio, interests")
+            .eq("is_visible", true)
+            .neq("id", currentUserId)
+            .not("age", "is", null)
+            .order("last_active_at", { ascending: false })
+            .limit(20);
+        if (qError) {
+            console.error("Could not load profiles.", qError);
+            showToast("Could not load profiles. Please try again.");
+            profiles = [];
+        } else {
+            const seen = new Set([...likedProfiles, ...skippedProfiles]);
+            profiles = (data || []).map(normalizeProfile).filter(p => !seen.has(p.id));
+            currentProfileIndex = 0;
+            profilesLoaded = true;
+        }
+    } finally {
+        profilesLoading = false;
+    }
+    showProfile();
+}
+
+async function recordSwipe(profileId, isLike) {
+    const client = getSupabase();
+    if (!client || !currentUserId) throw new Error("Not signed in.");
+    const { error } = await client.from("user_likes").upsert(
+        { liker_id: currentUserId, liked_id: profileId, is_like: isLike },
+        { onConflict: "liker_id,liked_id" }
+    );
+    if (error) throw error;
+}
+
+async function findMatchWith(otherUserId) {
+    const client = getSupabase();
+    const a = currentUserId < otherUserId ? currentUserId : otherUserId;
+    const b = currentUserId < otherUserId ? otherUserId : currentUserId;
+    const { data, error } = await client
+        .from("matches")
+        .select("id, user_a, user_b, created_at")
+        .eq("user_a", a)
+        .eq("user_b", b)
+        .maybeSingle();
+    if (error) throw error;
+    return data || null;
+}
+
+async function loadMatches() {
+    const client = getSupabase();
+    if (!client || !currentUserId) return;
+    const { data, error } = await client
+        .from("matches")
+        .select("id, user_a, user_b")
+        .or(`user_a.eq.${currentUserId},user_b.eq.${currentUserId}`)
+        .order("created_at", { ascending: false });
+    if (error) { console.error("Could not load matches.", error); return; }
+    if (!data || data.length === 0) { matches = []; renderMatches(); renderConversations(); return; }
+    const otherIds = data.map(m => m.user_a === currentUserId ? m.user_b : m.user_a);
+    const { data: profs, error: pError } = await client
+        .from("profiles")
+        .select("id, first_name, age, location, avatar_url, bio, interests")
+        .in("id", otherIds);
+    if (pError) { console.error("Could not load match profiles.", pError); return; }
+    const byId = new Map((profs || []).map(p => [p.id, normalizeProfile(p)]));
+    matches = data.map(m => {
+        const otherId = m.user_a === currentUserId ? m.user_b : m.user_a;
+        const p = byId.get(otherId) || { id: otherId, name: "Chance User", age: "", location: "", bio: "", interests: [], image: "" };
+        return { ...p, match_id: m.id };
+    });
+    renderMatches();
+    await loadLastMessages();
+    renderConversations();
+}
+
+async function loadLastMessages() {
+    const client = getSupabase();
+    if (!client) return;
+    for (const match of matches) {
+        const { data } = await client
+            .from("messages")
+            .select("body, sender_id, created_at")
+            .eq("match_id", match.match_id)
+            .order("created_at", { ascending: false })
+            .limit(1);
+        const last = data && data[0];
+        conversations[match.match_id] = last ? [{
+            sender: last.sender_id === currentUserId ? "me" : "them",
+            text: last.body,
+            time: formatMessageTime(last.created_at)
+        }] : [];
+    }
+}
+
+async function loadMessagesForMatch(matchId) {
+    const client = getSupabase();
+    if (!client) return [];
+    const { data, error } = await client
+        .from("messages")
+        .select("id, sender_id, body, created_at")
+        .eq("match_id", matchId)
+        .order("created_at", { ascending: true });
+    if (error) { console.error("Could not load messages.", error); return []; }
+    return (data || []).map(m => ({
+        sender: m.sender_id === currentUserId ? "me" : "them",
+        text: m.body,
+        time: formatMessageTime(m.created_at)
+    }));
+}
+
+function subscribeToMessages() {
+    const client = getSupabase();
+    if (!client || realtimeChannel) return;
+    realtimeChannel = client
+        .channel("chance-messages")
+        .on("postgres_changes",
+            { event: "INSERT", schema: "public", table: "messages" },
+            async (payload) => {
+                const msg = payload.new;
+                if (!msg || msg.sender_id === currentUserId) return;
+                // Only for a match we know about (RLS already limits this).
+                if (!matches.some(m => m.match_id === msg.match_id)) {
+                    await loadMatches();
+                }
+                const item = { sender: "them", text: msg.body, time: formatMessageTime(msg.created_at) };
+                conversations[msg.match_id] = [...(conversations[msg.match_id] || []), item];
+                renderConversations();
+                if (msg.match_id === activeMatchId) {
+                    const match = matches.find(m => m.match_id === msg.match_id);
+                    if (match) renderChat(match);
+                } else if (settings.messageNotifications) {
+                    showToast("New message ♡");
+                }
+            })
+        .on("postgres_changes",
+            { event: "INSERT", schema: "public", table: "matches" },
+            async () => { await loadMatches(); })
+        .subscribe();
+}
+
+
+// =====================================
+// DISCOVER
+// =====================================
+
+function showProfile() {
+
+    const profileCard = document.getElementById("profile-card");
+
+    if (!profileCard) return;
+
+    if (!settings.profileVisibility) {
+
+        profileCard.innerHTML = `
+
+            <div class="end-message">
+
+                <h2>Profile Hidden</h2>
+
+                <p>Your profile visibility is turned off.</p>
+
+                <button class="continue-btn" id="open-settings-btn">
+
+                    Open Settings
+
+                </button>
+
+            </div>
+
+        `;
+
+
+        document.getElementById("open-settings-btn")
+            .addEventListener("click", () => openPage("settings"));
+
+        return;
+
+    }
+
+    if (!profilesLoaded) {
+        profileCard.innerHTML = `
+            <div class="end-message">
+                <h2>Loading profiles…</h2>
+                <p>Finding people near you.</p>
+            </div>`;
+        return;
+    }
+
+
+    if (currentProfileIndex >= profiles.length) {
+
+        showEndMessage();
+
+        return;
+
+    }
+
+
+    const profile = profiles[currentProfileIndex];
+
+
+    profileCard.innerHTML = `
+
+        <div class="profile-image">
+
+            <img
+                src="${profile.image}"
+                alt="Profile photo">
+
+            <div class="image-overlay"></div>
+
+            <div class="profile-badge">
+                ✦ New Connection
+            </div>
+
+            <div class="profile-info">
+
+                <h2>
+                    ${escapeHTML(profile.name)}, ${profile.age}
+                </h2>
+
+                <p>
+                    📍 ${escapeHTML(profile.location)}
+                </p>
+
+                <p>
+                    ${escapeHTML(profile.bio)}
+                </p>
+
+                <div class="interests-container">
+
+                    ${profile.interests.map(interest => `
+
+                        <span class="interest-tag">
+                            ${escapeHTML(interest)}
+                        </span>
+
+                    `).join("")}
+
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <div class="profile-actions">
+
+            <button id="skip-btn"
+                    class="action-btn skip-btn">
+                ✕
+            </button>
+
+            <button id="like-btn"
+                    class="action-btn like-btn">
+                ♡
+            </button>
+
+        </div>
+
+    `;
+
+
+    document.getElementById("skip-btn")
+        .addEventListener("click", skipProfile);
+
+    document.getElementById("like-btn")
+        .addEventListener("click", likeProfile);
+
+}
+
+
+// =====================================
+// SKIP
+// =====================================
+
+async function skipProfile() {
+
+    if (currentProfileIndex >= profiles.length) return;
+
+    const profile = profiles[currentProfileIndex];
+
+    skippedProfiles.push(profile.id);
+    currentProfileIndex++;
+    showProfile();
+
+    try {
+        await recordSwipe(profile.id, false);
+    } catch (error) {
+        console.error("Could not save pass.", error);
+        showToast("Pass was not saved. Please try again.");
+    }
+
+}
+
+
+// =====================================
+// LIKE — real: writes to user_likes, match is created
+// by the database trigger only on a mutual like.
+// =====================================
+
+async function likeProfile() {
+
+    if (currentProfileIndex >= profiles.length) return;
+
+    const profile = profiles[currentProfileIndex];
+
+    likedProfiles.push(profile.id);
+    currentProfileIndex++;
+    showProfile();
+
+    try {
+        await recordSwipe(profile.id, true);
+        const matchRow = await findMatchWith(profile.id);
+        if (matchRow) {
+            const match = { ...profile, match_id: matchRow.id };
+            if (!matches.some(m => m.match_id === matchRow.id)) {
+                matches.unshift(match);
+                conversations[matchRow.id] = [];
+            }
+            renderMatches();
+            renderConversations();
+            showMatch(profile);
+            if (settings.matchNotifications) showToast("You have a new match! ♡");
+        } else {
+            showToast("Like sent successfully ♡");
+        }
+    } catch (error) {
+        console.error("Could not save like.", error);
+        showToast("Like was not saved. Please try again.");
+    }
+
+}
+
+
+
+// =====================================
+// MATCH MODAL
+// =====================================
+
+function showMatch(profile) {
+
+    const modal = document.createElement("div");
+
+    modal.className = "match-overlay";
+
+
+    modal.innerHTML = `
+
+        <div class="match-modal">
+
+            <div class="match-heart">∞</div>
+
+            <h2>It's a Match!</h2>
+
+            <p>
+                You and ${escapeHTML(profile.name)}
+                liked each other.
+                A new connection begins!
+            </p>
+
+            <button class="continue-btn">
+                Continue Exploring
+            </button>
+
+        </div>
+
+    `;
+
+
+    document.body.appendChild(modal);
+
+
+    modal.querySelector(".continue-btn").addEventListener("click", () => {
+
+        modal.remove();
+
+    });
+
+}
+
+
+// =====================================
+// END OF PROFILES
+// =====================================
+
+function showEndMessage() {
+
+    const profileCard = document.getElementById("profile-card");
+
+
+    profileCard.innerHTML = `
+
+        <div class="end-message">
+
+            <h2>You've seen everyone! ♡</h2>
+
+            <p>
+                You've seen everyone for now. Check back later for new profiles.
+            </p>
+
+            <p>
+                Total Matches: ${matches.length}
+            </p>
+
+            <button class="continue-btn" id="restart-btn">
+                Check Again
+            </button>
+
+        </div>
+
+    `;
+
+
+    document.getElementById("restart-btn").addEventListener("click", async () => {
+
+        currentProfileIndex = 0;
+
+        await loadDiscoverProfiles();
+
+        showToast("Checked for new profiles.");
+
+    });
+
+}
+
+
+// =====================================
+// MATCHES
+// =====================================
+
+function renderMatches() {
+
+    const grid = document.getElementById("matches-grid");
+
+    const count = document.getElementById("matches-count");
+
+
+    count.textContent = matches.length;
+
+
+    if (matches.length === 0) {
+
+        grid.innerHTML = `
+
+            <div class="no-matches">
+
+                <h3>No matches yet ♡</h3>
+
+                <p>Your connections will appear here.</p>
+
+            </div>
+
+        `;
+
+        return;
+
+    }
+
+
+    grid.innerHTML = matches.map(profile => `
+
+        <div class="match-card" data-id="${profile.match_id}">
+
+            <img
+                src="${profile.image}"
+                alt="Match profile">
+
+            <h3>
+                ${escapeHTML(profile.name)}, ${profile.age}
+            </h3>
+
+            <p class="match-status">
+                ♡ It's a Match!
+            </p>
+
+        </div>
+
+    `).join("");
+
+
+    document.querySelectorAll(".match-card").forEach(card => {
+
+        card.addEventListener("click", () => {
+
+            openConversation(card.dataset.id);
+
+        });
+
+    });
+
+}
+
+
+// =====================================
+// CREATE CONVERSATION — Phase 2: no fake greeting.
+// Messages are loaded from the database in openConversation.
+// =====================================
+
+function createConversation(profile) {
+    const matchId = profile.match_id || profile.id;
+    if (!conversations[matchId]) conversations[matchId] = [];
+}
+
+
+// =====================================
+// CONVERSATION LIST
+// =====================================
+
+function renderConversations() {
+
+    const list = document.getElementById("conversation-list");
+
+
+    if (matches.length === 0) {
+
+        list.innerHTML = `
+
+            <div class="no-matches">
+                No conversations yet.
+            </div>
+
+        `;
+
+        return;
+
+    }
+
+
+    list.innerHTML = matches.map(profile => {
+
+        const messages = conversations[profile.match_id] || [];
+
+        const lastMessage = messages.length
+            ? messages[messages.length - 1].text
+            : "Start a conversation";
+
+
+        return `
+
+            <div class="conversation-item
+                ${activeConversationId === profile.match_id ? "active" : ""}"
+                data-id="${profile.match_id}">
+
+                <img
+                    src="${profile.image}"
+                    class="conversation-avatar"
+                    alt="Match profile">
+
+                <div class="conversation-details">
+
+                    <strong>
+                        ${escapeHTML(profile.name)}
+                    </strong>
+
+                    <p>
+                        ${escapeHTML(lastMessage)}
+                    </p>
+
+                </div>
+
+            </div>
+
+        `;
+
+    }).join("");
+
+
+    document.querySelectorAll(".conversation-item").forEach(item => {
+
+        item.addEventListener("click", () => {
+
+            openConversation(item.dataset.id);
+
+        });
+
+    });
+
+}
+
+
+// =====================================
+// OPEN CONVERSATION — match_id is the key now, not profile id
+// =====================================
+
+async function openConversation(matchId) {
+
+    activeConversationId = matchId;
+    activeMatchId = matchId;
+
+    openPage("messages");
+
+    renderConversations();
+
+
+    const profile = matches.find(p => p.match_id === matchId);
+
+    if (!profile) return;
+
+    conversations[matchId] = await loadMessagesForMatch(matchId);
+
+    renderChat(profile);
+
+}
+
+
+// =====================================
+// CHAT
+// =====================================
+
+function renderChat(profile) {
+
+    const chatPanel = document.getElementById("chat-panel");
+
+    const messages = conversations[profile.match_id] || [];
+
+
+    chatPanel.innerHTML = `
+
+        <div class="chat-header">
+
+            <img
+                src="${profile.image}"
+                alt="Match profile">
+
+            <div>
+
+                <h3>${escapeHTML(profile.name)}</h3>
+
+                <p>Matched on Chance</p>
+
+            </div>
+
+        </div>
+
+
+        <div class="chat-messages" id="chat-messages">
+
+            ${messages.map(message => `
+
+                <div class="message ${message.sender === "me" ? "sent" : "received"}">
+
+                    ${escapeHTML(message.text)}
+
+                    <span class="message-time">
+                        ${escapeHTML(message.time)}
+                    </span>
+
+                </div>
+
+            `).join("")}
+
+        </div>
+
+
+        <form class="chat-input-area" id="chat-form">
+
+            <input
+                type="text"
+                id="message-input"
+                placeholder="Write a message..."
+                maxlength="500"
+                autocomplete="off"
+                required>
+
+            <button type="submit" class="send-button">
+                Send
+            </button>
+
+        </form>
+
+    `;
+
+
+    document.getElementById("chat-form").addEventListener("submit", event => {
+
+        event.preventDefault();
+
+        sendMessage(profile.match_id);
+
+    });
+
+
+    scrollChatToBottom();
+
+}
+
+
+// =====================================
+// SEND MESSAGE
+// =====================================
+
+async function sendMessage(matchId) {
+
+    const input = document.getElementById("message-input");
+
+    const text = input.value.trim();
+
+
+    if (!text) return;
+
+    const client = getSupabase();
+    if (!client || !currentUserId) {
+        showToast("You are not signed in.");
+        return;
+    }
+
+    // Optimistic UI, then save to Supabase. If the save fails
+    // (e.g. no match / RLS), remove the optimistic message.
+    const item = { sender: "me", text, time: getCurrentTime() };
+    conversations[matchId] = [...(conversations[matchId] || []), item];
+    const profile = matches.find(p => p.match_id === matchId);
+    if (profile) renderChat(profile);
+    renderConversations();
+
+    const { error } = await client.from("messages").insert({
+        match_id: matchId,
+        sender_id: currentUserId,
+        body: text
+    });
+    if (error) {
+        console.error("Could not send message.", error);
+        conversations[matchId] = (conversations[matchId] || []).filter(m => m !== item);
+        if (profile) renderChat(profile);
+        renderConversations();
+        showToast("Message was not sent. Please try again.");
+    }
+
+}
+
+
+// =====================================
+// TIME
+// =====================================
+
+function getCurrentTime() {
+
+    return new Date().toLocaleTimeString([], {
+
+        hour: "2-digit",
+
+        minute: "2-digit"
+
+    });
+
+}
+
+
+// =====================================
+// SCROLL CHAT
+// =====================================
+
+function scrollChatToBottom() {
+
+    const messages = document.getElementById("chat-messages");
+
+    if (messages) {
+
+        messages.scrollTop = messages.scrollHeight;
+
+    }
+
+}
+
+
+// =====================================
+// PAGE NAVIGATION
+// =====================================
+
+function openPage(pageName) {
+
+    document.querySelectorAll(".page-section").forEach(page => {
+
+        page.classList.remove("active");
+
+    });
+
+
+    document.querySelectorAll(".nav-link").forEach(link => {
+
+        link.classList.remove("active");
+
+    });
+
+
+    const selectedPage = document.getElementById(pageName + "-page");
+
+    if (selectedPage) {
+
+        selectedPage.classList.add("active");
+
+    }
+
+
+    const selectedLink = document.querySelector(
+        `.nav-link[data-page="${pageName}"]`
+    );
+
+    if (selectedLink) {
+
+        selectedLink.classList.add("active");
+
+    }
+
+
+    const titles = {
+
+        discover: ["Welcome to Chance", "Discover new connections."],
+
+        matches: ["Your Matches", "Connections that started with a chance."],
+
+        messages: ["Messages", "Continue your conversations."],
+
+        settings: ["Settings", "Personalize your experience."]
+
+    };
+
+
+    document.getElementById("page-title").textContent =
+        titles[pageName][0];
+
+    document.getElementById("page-subtitle").textContent =
+        titles[pageName][1];
+
+
+    if (pageName === "matches") {
+
+        renderMatches();
+
+    }
+
+
+    if (pageName === "messages") {
+
+        renderConversations();
+
+    }
+
+}
+
+
+document.querySelectorAll(".nav-link").forEach(link => {
+
+    link.addEventListener("click", event => {
+
+        event.preventDefault();
+
+        openPage(link.dataset.page);
+
+    });
+
+});
+
+
+// =====================================
+// SETTINGS — PROFILE
+// =====================================
+
+function initializeProfileSettings() {
+
+    const nameInput = document.getElementById("settings-name");
+
+    const bioInput = document.getElementById("settings-bio");
+
+
+    nameInput.value = currentUser.name;
+
+    bioInput.value = currentUser.bio;
+
+
+    document.getElementById("save-profile-btn").addEventListener("click", async () => {
+
+        const newName = nameInput.value.trim();
+
+        const newBio = bioInput.value.trim();
+
+
+        if (!newName) {
+
+            showToast("Please enter a display name.");
+
+            return;
+
+        }
+
+
+        currentUser.name = newName;
+
+        currentUser.bio = newBio;
+
+
+        saveUserProfile();
+
+        updateTopbar();
+
+        // Phase 1: also save to Supabase, not only localStorage.
+        // If the backend is not ready yet, keep the local save.
+        try {
+            if (window.ChanceBackend) {
+                await window.ChanceBackend.saveProfile({ first_name: newName, bio: newBio });
+            }
+        } catch (error) {
+            console.error("Could not save profile to Supabase.", error);
+            showToast("Saved locally — Supabase save failed.");
+            return;
+        }
+
+
+        showToast("Profile updated successfully! ♡");
+
+    });
+
+}
+
+
+// =====================================
+// UPDATE TOPBAR
+// =====================================
+
+function updateTopbar() {
+
+    document.getElementById("topbar-name").textContent =
+        currentUser.name;
+
+}
+// =====================================
+// UPDATE CURRENT USER
+// =====================================
+
+function setCurrentUserName(name) {
+
+    currentUser.name = name;
+
+    saveUserProfile();
+
+    updateTopbar();
+
+    const nameInput = document.getElementById("settings-name");
+
+    if (nameInput) {
+        nameInput.value = name;
+    }
+
+}
+
+
+// =====================================
+// SETTINGS — DARK MODE
+// =====================================
+
+function initializeDarkMode() {
+
+    const toggle = document.getElementById("dark-mode-toggle");
+
+
+    toggle.checked = settings.darkMode;
+
+    applyDarkMode();
+
+
+    toggle.addEventListener("change", () => {
+
+        settings.darkMode = toggle.checked;
+
+        applyDarkMode();
+
+        saveSettings();
+
+
+        showToast(
+            settings.darkMode
+                ? "Dark Mode enabled."
+                : "Light Mode enabled."
+        );
+
+    });
+
+}
+
+
+function applyDarkMode() {
+
+    document.body.classList.toggle(
+        "dark-mode",
+        settings.darkMode
+    );
+
+}
+
+
+// =====================================
+// SETTINGS — NOTIFICATIONS
+// =====================================
+
+function initializeNotifications() {
+
+    const matchToggle = document.getElementById("match-notifications");
+
+    const messageToggle = document.getElementById("message-notifications");
+
+
+    matchToggle.checked = settings.matchNotifications;
+
+    messageToggle.checked = settings.messageNotifications;
+
+
+    matchToggle.addEventListener("change", () => {
+
+        settings.matchNotifications = matchToggle.checked;
+
+        saveSettings();
+
+        showToast("Match notification preference updated.");
+
+    });
+
+
+    messageToggle.addEventListener("change", () => {
+
+        settings.messageNotifications = messageToggle.checked;
+
+        saveSettings();
+
+        showToast("Message notification preference updated.");
+
+    });
+
+}
+
+
+// =====================================
+// SETTINGS — PRIVACY
+// =====================================
+
+function initializePrivacy() {
+
+    const visibilityToggle = document.getElementById("profile-visibility");
+
+
+    visibilityToggle.checked = settings.profileVisibility;
+
+
+    visibilityToggle.addEventListener("change", async () => {
+
+        settings.profileVisibility = visibilityToggle.checked;
+
+        saveSettings();
+
+        // Phase 1: sync visibility to Supabase profiles.is_visible.
+        try {
+            if (window.ChanceBackend) {
+                await window.ChanceBackend.setVisibility(visibilityToggle.checked);
+            }
+        } catch (error) {
+            console.error("Could not update visibility in Supabase.", error);
+        }
+
+
+        if (!settings.profileVisibility) {
+
+            showToast("Profile visibility disabled.");
+
+        } else {
+
+            showToast("Profile visibility enabled.");
+
+        }
+
+
+        showProfile();
+
+    });
+
+}
+
+
+// =====================================
+// SETTINGS — LOG OUT
+// =====================================
+
+function initializeLogout() {
+
+    document.getElementById("logout-btn").addEventListener("click", () => {
+
+        const confirmed = confirm(
+            "Are you sure you want to log out?"
+        );
+
+        if (!confirmed) return;
+
+        // End the Supabase session. The database profile remains saved.
+        if (!window.ChanceSupabase) {
+            alert("Authentication service is unavailable. Please refresh and try again.");
+            return;
+        }
+
+        window.ChanceSupabase.auth.signOut().then(({ error }) => {
+            if (error) {
+                alert("Could not log out: " + error.message);
+                return;
+            }
+            localStorage.removeItem("chanceSettings");
+            localStorage.removeItem("chanceUser");
+            localStorage.removeItem("chanceOnboardingComplete");
+            location.reload();
+        });
+
+    });
+
+}
+
+
+// =====================================
+// TOAST
+// =====================================
+
+function showToast(message) {
+
+    const existingToast = document.querySelector(".chance-toast");
+
+    if (existingToast) {
+
+        existingToast.remove();
+
+    }
+
+
+    const toast = document.createElement("div");
+
+    toast.className = "chance-toast";
+
+    toast.textContent = message;
+
+
+    document.body.appendChild(toast);
+
+
+    setTimeout(() => {
+
+        toast.classList.add("show");
+
+    }, 10);
+
+
+    setTimeout(() => {
+
+        toast.classList.remove("show");
+
+
+        setTimeout(() => {
+
+            toast.remove();
+
+        }, 300);
+
+    }, 2800);
+
+}
+
+
+// =====================================
+// INITIALIZE APPLICATION
+// =====================================
+
+async function loadRealData() {
+    if (!currentUserId) return;
+    await loadDiscoverProfiles();
+    await loadMatches();
+    subscribeToMessages();
+}
+
+function initializeApp() {
+
+    loadSettings();
+
+    loadUserProfile();
+
+
+    initializeProfileSettings();
+
+    initializeDarkMode();
+
+    initializeNotifications();
+
+    initializePrivacy();
+
+    initializeLogout();
+
+
+    updateTopbar();
+
+    // Phase 2: do NOT show demo profiles. Wait for auth, then
+    // load real Discover / Matches / Messages from Supabase.
+    showProfile();
+    renderMatches();
+    renderConversations();
+
+    document.addEventListener("chance:authenticated", async (event) => {
+        currentUserId = event.detail?.user?.id || null;
+        if (event.detail?.profile?.name) currentUser.name = event.detail.profile.name;
+        if (event.detail?.profile?.bio) currentUser.bio = event.detail.profile.bio;
+        updateTopbar();
+        await loadRealData();
+    });
+
+    // If a session already exists when this runs, auth.js will
+    // dispatch chance:authenticated shortly after. As a safety
+    // net, also try to read the session once the client is ready.
+    window.addEventListener("chance:supabase-ready", async () => {
+        const client = getSupabase();
+        if (!client || currentUserId) return;
+        const { data } = await client.auth.getSession();
+        if (data?.session?.user?.id) {
+            currentUserId = data.session.user.id;
+            await loadRealData();
+        }
+    });
+
+}
+
+
+// START APPLICATION
+
+initializeApp();

@@ -1,0 +1,196 @@
+/* =====================================
+   CHANCE — SETTINGS PROFILE
+===================================== */
+
+.settings-avatar-section {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin: 25px 0;
+}
+
+.settings-avatar-preview {
+    width: 90px;
+    height: 90px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 4px solid var(--peach);
+}
+
+.settings-avatar-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.settings-avatar-info h4 {
+    font-size: 14px;
+    color: var(--brown);
+    margin-bottom: 6px;
+}
+
+.settings-avatar-info p {
+    font-size: 11px;
+    color: var(--light-brown);
+    line-height: 1.5;
+}
+
+
+/* AVATAR GRID */
+
+.settings-avatar-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 13px;
+    margin-bottom: 30px;
+}
+
+.settings-avatar-option {
+    width: 65px;
+    height: 65px;
+    padding: 3px;
+    border: 2px solid var(--border);
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+    overflow: hidden;
+    transition: 0.25s ease;
+}
+
+.settings-avatar-option img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.settings-avatar-option:hover {
+    transform: translateY(-3px);
+}
+
+.settings-avatar-option.selected {
+    border-color: var(--terracotta);
+    box-shadow: 0 0 0 3px rgba(199, 126, 118, 0.15);
+}
+
+
+/* FORM ROW */
+
+.settings-form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+}
+
+
+/* SELECT */
+
+.settings-form select {
+    width: 100%;
+    padding: 13px;
+    border: 1px solid var(--border);
+    background: var(--background);
+    color: var(--brown);
+    border-radius: 10px;
+    outline: none;
+    font-size: 12px;
+    font-family: inherit;
+}
+
+.settings-form select:focus {
+    border-color: var(--terracotta);
+}
+
+
+/* INTERESTS */
+
+.settings-interests-section {
+    margin: 25px 0;
+}
+
+.settings-interests-section > label {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--brown);
+    margin-bottom: 6px;
+}
+
+.settings-interests-section > p {
+    font-size: 11px;
+    color: var(--light-brown);
+    margin-bottom: 15px;
+}
+
+.settings-interest-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+}
+
+.settings-interest-option {
+    padding: 9px 14px;
+    border: 1px solid var(--border);
+    border-radius: 25px;
+    background: var(--background);
+    color: var(--light-brown);
+    font-size: 11px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: 0.2s ease;
+}
+
+.settings-interest-option:hover {
+    border-color: var(--terracotta);
+    color: var(--terracotta);
+}
+
+.settings-interest-option.selected {
+    background: var(--peach);
+    border-color: var(--peach);
+    color: var(--brown);
+}
+
+
+/* SAVE MESSAGE */
+
+.settings-save-message {
+    color: #6F9271;
+    font-size: 12px;
+    font-weight: 600;
+    margin-top: 12px;
+    opacity: 0;
+    transition: 0.25s ease;
+}
+
+.settings-save-message.show {
+    opacity: 1;
+}
+
+
+/* RESPONSIVE */
+
+@media (max-width: 600px) {
+
+    .settings-form-row {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+
+    .settings-avatar-section {
+        gap: 13px;
+    }
+
+    .settings-avatar-preview {
+        width: 75px;
+        height: 75px;
+    }
+
+    .settings-avatar-option {
+        width: 58px;
+        height: 58px;
+    }
+
+}

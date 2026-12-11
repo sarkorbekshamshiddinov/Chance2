@@ -1,0 +1,384 @@
+
+
+/* =====================================
+CHANCE — ONBOARDING STYLES
+===================================== */
+
+.onboarding-container {
+    width: 100%;
+    max-width: 520px;
+    margin: auto;
+    padding: 35px 45px;
+    animation: onboardingFade 0.35s ease;
+    }
+    
+    @keyframes onboardingFade {
+    from {
+    opacity: 0;
+    transform: translateY(12px);
+    }
+    
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+    }
+    
+    /* =====================================
+    HEADER & PROGRESS
+    ===================================== */
+    
+    .onboarding-header {
+    margin-bottom: 38px;
+    }
+    
+    .onboarding-step-label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    color: #C77E76;
+    margin-bottom: 12px;
+    }
+    
+    .onboarding-progress {
+    width: 100%;
+    height: 6px;
+    background: #F0E6DD;
+    border-radius: 20px;
+    overflow: hidden;
+    }
+    
+    .onboarding-progress div {
+    height: 100%;
+    background: #C77E76;
+    border-radius: 20px;
+    transition: width 0.35s ease;
+    }
+    
+    .onboarding-step-names {
+    display: flex;
+    justify-content: space-between;
+    gap: 5px;
+    margin-top: 12px;
+    }
+    
+    .onboarding-step-names span {
+    font-size: 10px;
+    color: #A99D94;
+    font-weight: 500;
+    transition: color 0.2s ease;
+    }
+    
+    .onboarding-step-names span.active {
+    color: #403832;
+    font-weight: 700;
+    }
+    
+    /* =====================================
+    CONTENT
+    ===================================== */
+    
+    .onboarding-content {
+    min-height: 350px;
+    }
+    
+    .onboarding-content h2 {
+    color: #403832;
+    font-size: 27px;
+    font-weight: 700;
+    margin: 0 0 9px;
+    }
+    
+    .onboarding-description {
+    color: #82766D;
+    font-size: 13px;
+    line-height: 1.7;
+    margin-bottom: 28px;
+    }
+    
+    /* =====================================
+    FORM FIELDS
+    ===================================== */
+    
+    .onboarding-field {
+    margin-bottom: 20px;
+    }
+    
+    .onboarding-field label {
+    display: block;
+    color: #403832;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 9px;
+    }
+    
+    .onboarding-field input,
+    .onboarding-field select,
+    .onboarding-field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #E9DDD3;
+    background: #FFFCF9;
+    border-radius: 12px;
+    padding: 13px 15px;
+    font-family: inherit;
+    font-size: 13px;
+    color: #403832;
+    outline: none;
+    transition: 0.25s ease;
+    }
+    
+    .onboarding-field input,
+    .onboarding-field select,
+    .onboarding-field textarea {
+    border-color: #C77E76;
+    box-shadow: 0 0 0 3px rgba(199, 126, 118, 0.12);
+    }
+    
+    .onboarding-field textarea {
+    min-height: 130px;
+    resize: vertical;
+    line-height: 1.6;
+    }
+    
+    .onboarding-field small {
+    display: block;
+    color: #A99D94;
+    font-size: 11px;
+    margin-top: 8px;
+    }
+    
+    /* =====================================
+    AVATAR SELECTION
+    ===================================== */
+    
+    .avatar-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 18px;
+    max-width: 350px;
+    margin: 30px auto;
+    }
+    
+    .avatar-option {
+    position: relative;
+    border: 3px solid transparent;
+    background: #F7EEE8;
+    border-radius: 18px;
+    padding: 5px;
+    cursor: pointer;
+    overflow: hidden;
+    transition: 0.25s ease;
+    }
+    
+    .avatar-option {
+    transform: translateY(-4px);
+    }
+    
+    .avatar-option.selected {
+    border-color: #C77E76;
+    box-shadow: 0 5px 18px rgba(199, 126, 118, 0.2);
+    }
+    
+    .avatar-option img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    border-radius: 13px;
+    }
+    
+    /* =====================================
+    INTEREST SELECTION
+    ===================================== */
+    
+    .interest-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 11px;
+    margin-top: 25px;
+    }
+    
+    .interest-option {
+    border: 1px solid #E9DDD3;
+    background: #FFFCF9;
+    color: #82766D;
+    padding: 11px 17px;
+    border-radius: 30px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.25s ease;
+    }
+    
+    .interest-option {
+    border-color: #C77E76;
+    color: #C77E76;
+    transform: translateY(-2px);
+    }
+    
+    .interest-option.selected {
+    background: #F6CDBD;
+    border-color: #F6CDBD;
+    color: #403832;
+    }
+    
+    /* =====================================
+    PROFILE REVIEW
+    ===================================== */
+    
+    .review-profile {
+    background: #FFFCF9;
+    border: 1px solid #EEE3DA;
+    border-radius: 20px;
+    padding: 25px;
+    text-align: center;
+    box-shadow: 0 8px 25px rgba(64, 56, 50, 0.05);
+    }
+    
+    .review-profile > img {
+    width: 105px;
+    height: 105px;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 4px solid #F6CDBD;
+    margin-bottom: 14px;
+    }
+    
+    .review-profile h3 {
+    color: #403832;
+    font-size: 21px;
+    margin: 0 0 7px;
+    }
+    
+    .review-profile > p {
+    color: #82766D;
+    font-size: 12px;
+    margin: 0;
+    }
+    
+    .review-profile .review-bio {
+    margin: 18px 0;
+    line-height: 1.7;
+    font-size: 13px;
+    }
+    
+    .review-interests {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 15px;
+    }
+    
+    .review-interests span {
+    background: #F6CDBD;
+    color: #403832;
+    padding: 7px 12px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 600;
+    }
+    
+    /* =====================================
+    NAVIGATION BUTTONS
+    ===================================== */
+    
+    .onboarding-buttons {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-top: 35px;
+    }
+    
+    .onboarding-back-btn {
+    border: 1px solid #E9DDD3;
+    background: transparent;
+    color: #82766D;
+    border-radius: 12px;
+    padding: 13px 22px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.25s ease;
+    }
+    
+    .onboarding-back-btn:hover() {
+    background: #F6CDBD;
+    color: #403832;
+    border-color: #F6CDBD;
+    }
+    
+    .onboarding-back-btn {
+    opacity: 0;
+    cursor: default;
+    }
+    
+    .onboarding-buttons .auth-primary-btn {
+    flex: 1;
+    max-width: 220px;
+    margin: 0;
+    }
+    
+    /* =====================================
+    FOOTER NOTE
+    ===================================== */
+    
+    .onboarding-note {
+    text-align: center;
+    color: #A99D94;
+    font-size: 10px;
+    margin-top: 25px;
+    }
+    
+    /* =====================================
+    RESPONSIVE DESIGN
+    ===================================== */
+    
+    @media (max-width: 900px) {
+    
+    .onboarding-container {
+        padding: 30px;
+    }
+    }
+    
+    @media (max-width: 600px) {
+    
+    .onboarding-container {
+        padding: 25px 20px;
+    }
+    
+    .onboarding-content {
+        min-height: 320px;
+    }
+    
+    .onboarding-content h2 {
+        font-size: 23px;
+    }
+    
+    .onboarding-step-names span {
+        font-size: 8px;
+    }
+    
+    .avatar-grid {
+        gap: 12px;
+    }
+    
+    .onboarding-buttons {
+        gap: 10px;
+    }
+    
+    .onboarding-back-btn {
+        padding: 12px 15px;
+    }
+    
+    .onboarding-buttons .auth-primary-btn {
+        max-width: none;
+    }
+    }
+    
+    

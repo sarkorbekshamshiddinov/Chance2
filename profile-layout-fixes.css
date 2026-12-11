@@ -1,0 +1,97 @@
+/* =====================================
+   CHANCE — PROFILE POPOVER + THREE-PANE LAYOUT FIXES
+   Load after style.css and settings-profile.css.
+===================================== */
+
+/* Keep the three main columns within the viewport. Only the centre column scrolls. */
+html, body { height: 100%; }
+body { overflow: hidden; }
+.app-container {
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+    align-items: stretch;
+}
+.sidebar, .right-panel {
+    height: 100vh;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    align-self: stretch;
+}
+.main-content {
+    height: 100vh;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
+
+/* Topbar profile button and popover */
+.topbar-profile-wrap { position: relative; flex-shrink: 0; }
+.topbar-profile {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    border-radius: 14px;
+}
+.topbar-profile:focus-visible {
+    outline: 2px solid var(--terracotta);
+    outline-offset: 5px;
+}
+.topbar-avatar { overflow: hidden; flex-shrink: 0; }
+.topbar-avatar img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+}
+.topbar-profile-text { min-width: 0; }
+.profile-popover {
+    position: absolute;
+    z-index: 1500;
+    top: calc(100% + 14px);
+    right: 0;
+    width: min(340px, calc(100vw - 32px));
+    padding: 20px;
+    background: var(--card);
+    color: var(--brown);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: 0 16px 45px rgba(64, 56, 50, 0.18);
+}
+.profile-popover[hidden] { display: none !important; }
+.profile-popover-heading { display: flex; align-items: center; gap: 13px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.profile-popover-heading img { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; background: var(--cream); }
+.profile-popover-heading h3 { font-size: 16px; overflow-wrap: anywhere; }
+.profile-popover-heading p { margin-top: 4px; font-size: 10px; color: var(--light-brown); }
+.profile-popover-details { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 15px 0; border-bottom: 1px solid var(--border); }
+.profile-popover-details div, .profile-popover-bio, .profile-popover-interests { min-width: 0; }
+.profile-popover-details span, .profile-popover-bio > span, .profile-popover-interests > span { display: block; margin-bottom: 5px; color: var(--light-brown); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.profile-popover-details strong { display: block; font-size: 12px; overflow-wrap: anywhere; }
+.profile-popover-bio, .profile-popover-interests { padding-top: 14px; }
+.profile-popover-bio p { color: var(--light-brown); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+#popover-interests { display: flex; flex-wrap: wrap; gap: 6px; }
+.profile-popover-tag { padding: 6px 9px; border-radius: 20px; background: var(--cream); color: var(--brown); font-size: 10px; }
+#popover-interests small { color: var(--light-brown); font-size: 11px; }
+.profile-popover-edit { width: 100%; margin-top: 17px; padding: 11px 14px; border: 0; border-radius: 10px; background: var(--terracotta); color: #fff; font-size: 12px; font-weight: 700; }
+.profile-popover-edit:hover { opacity: .88; }
+
+@media (max-width: 1100px) and (min-width: 701px) {
+    .right-panel { display: none; }
+}
+
+/* Small screens return to normal document scrolling and stacked layout. */
+@media (max-width: 700px) {
+    html, body { height: auto; min-height: 100%; }
+    body { overflow: auto; }
+    .app-container { display: block; height: auto; min-height: 100vh; overflow: visible; }
+    .sidebar { position: relative; height: auto; min-height: 0; overflow: visible; }
+    .main-content { height: auto; min-height: 0; overflow: visible; }
+    .right-panel { display: none; }
+    .profile-popover { position: fixed; top: 85px; right: 12px; }
+}

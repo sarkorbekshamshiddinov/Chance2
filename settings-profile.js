@@ -1,0 +1,293 @@
+// =====================================
+// CHANCE — SETTINGS PROFILE MODULE
+// Phase 2: saves to Supabase (via ChanceBackend) as well as
+// localStorage, so Settings, Discover and the top bar stay in sync.
+// =====================================
+
+document.addEventListener("DOMContentLoaded", () => {
+    const avatarOptions = [
+        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300",
+        "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300",
+        "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=300",
+        "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=300"
+    ];
+
+    const interestOptions = [
+        "Travel", "Photography", "Music", "Technology", "Art", "Sports",
+        "Books", "Nature", "Movies", "Cooking", "Gaming", "Fitness"
+    ];
+
+    const locationOptions = [
+        "Warsaw, Poland", "London, United Kingdom", "Paris, France",
+        "Berlin, Germany", "New York, USA", "Tokyo, Japan"
+    ];
+
+    const avatarGrid = document.getElementById("settings-avatar-grid");
+    const interestGrid = document.getElementById("settings-interest-grid");
+    const saveButton = document.getElementById("save-profile-btn");
+
+    if (!avatarGrid || !interestGrid || !saveButton) return;
+
+    let selectedAvatar = avatarOptions[0];
+    let selectedInterests = [];
+
+    const $ = id => document.getElementById(id);
+
+    function getProfile() {
+        try {
+            return JSON.parse(localStorage.getItem("chanceUser")) || {};
+        } catch {
+            return {};
+        }
+    }
+
+    function generateAgeOptions() {
+        const ageSelect = $("settings-age");
+        if (!ageSelect) return;
+        ageSelect.innerHTML = "";
+        for (let age = 18; age <= 100; age++) {
+            const option = document.createElement("option");
+            option.value = String(age);
+            option.textContent = String(age);
+            ageSelect.appendChild(option);
+        }
+    }
+
+    function generateLocations() {
+        const locationSelect = $("settings-location");
+        if (!locationSelect) return;
+        locationSelect.innerHTML = "";
+        locationOptions.forEach(location => {
+            const option = document.createElement("option");
+            option.value = location;
+            option.textContent = location;
+            locationSelect.appendChild(option);
+        });
+    }
+
+    function generateAvatars() {
+        avatarGrid.innerHTML = "";
+        avatarOptions.forEach((avatar, index) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "settings-avatar-option";
+            button.innerHTML = `<img src="${avatar}" alt="Demo avatar ${index + 1}">`;
+            button.addEventListener("click", () => {
+                selectedAvatar = avatar;
+                updateAvatarSelection();
+            });
+            avatarGrid.appendChild(button);
+        });
+    }
+
+    function updateAvatarSelection() {
+        const preview = $("settings-avatar-preview");
+        if (preview) preview.src = selectedAvatar;
+        document.querySelectorAll(".settings-avatar-option").forEach((button, index) => {
+            button.classList.toggle("selected", avatarOptions[index] === selectedAvatar);
+        });
+    }
+
+    function generateInterests() {
+        interestGrid.innerHTML = "";
+        interestOptions.forEach(interest => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "settings-interest-option";
+            button.textContent = interest;
+            button.addEventListener("click", () => {
+                if (selectedInterests.includes(interest)) {
+                    selectedInterests = selectedInterests.filter(item => item !== interest);
+                } else {
+                    selectedInterests.push(interest);
+                }
+                updateInterestSelection();
+            });
+            interestGrid.appendChild(button);
+        });
+    }
+
+    function updateInterestSelection() {
+        document.querySelectorAll(".settings-interest-option").forEach(button => {
+            button.classList.toggle("selected", selectedInterests.includes(button.textContent));
+        });
+    }
+
+    function renderProfileDetails(profile = getProfile()) {
+        const name = profile.name || "Chance User";
+        const age = profile.age ? `${profile.age}` : "Not set";
+        const location = profile.location || "Not set";
+        const bio = profile.bio || "No bio added yet.";
+        const interests = Array.isArray(profile.interests) ? profile.interests : [];
+        const image = profile.image || avatarOptions[0];
+
+        const topbarName = $("topbar-name");
+        if (topbarName) topbarName.textContent = name;
+
+        const initial = $("topbar-avatar-initial");
+        if (initial) initial.textContent = name.charAt(0).toUpperCase();
+
+        const topbarImage = $("topbar-avatar-image");
+        if (topbarImage) {
+            topbarImage.src = image;
+            topbarImage.hidden = !profile.image;
+            if (initial) initial.hidden = Boolean(profile.image);
+        }
+
+        const popoverAvatar = $("popover-avatar");
+        if (popoverAvatar) popoverAvatar.src = image;
+        if ($("popover-name")) $("popover-name").textContent = name;
+        if ($("popover-age")) $("popover-age").textContent = age;
+        if ($("popover-location")) $("popover-location").textContent = location;
+        if ($("popover-bio")) $("popover-bio").textContent = bio;
+
+        const popoverInterests = $("popover-interests");
+        if (popoverInterests) {
+            popoverInterests.innerHTML = "";
+            if (interests.length) {
+                interests.forEach(item => {
+                    const tag = document.createElement("span");
+                    tag.className = "profile-popover-tag";
+                    tag.textContent = item;
+                    popoverInterests.appendChild(tag);
+                });
+            } else {
+                const empty = document.createElement("small");
+                empty.textContent = "No interests selected yet.";
+                popoverInterests.appendChild(empty);
+            }
+        }
+    }
+
+    function loadSettingsProfile() {
+        const profile = getProfile();
+        if ($("settings-name")) $("settings-name").value = profile.name || "";
+        if ($("settings-age")) $("settings-age").value = String(profile.age || "18");
+        if ($("settings-location")) $("settings-location").value = profile.location || locationOptions[0];
+        if ($("settings-bio")) $("settings-bio").value = profile.bio || "";
+
+        selectedAvatar = avatarOptions.includes(profile.image) ? profile.image : avatarOptions[0];
+        selectedInterests = Array.isArray(profile.interests)
+            ? profile.interests.filter(item => interestOptions.includes(item))
+            : [];
+
+        updateAvatarSelection();
+        updateInterestSelection();
+        renderProfileDetails(profile);
+    }
+
+    async function saveSettingsProfile() {
+        const name = $("settings-name").value.trim();
+        const age = $("settings-age").value;
+        const location = $("settings-location").value;
+        const bio = $("settings-bio").value.trim();
+
+        if (!name) {
+            alert("Please enter a display name.");
+            $("settings-name").focus();
+            return;
+        }
+
+        const updatedProfile = {
+            ...getProfile(),
+            name,
+            age,
+            location,
+            image: selectedAvatar,
+            bio,
+            interests: [...selectedInterests]
+        };
+
+        localStorage.setItem("chanceUser", JSON.stringify(updatedProfile));
+        renderProfileDetails(updatedProfile);
+        document.dispatchEvent(new CustomEvent("chance:profileUpdated", { detail: updatedProfile }));
+
+        // Phase 2: also save to Supabase. If this fails, the local
+        // save above is kept, and the user is told.
+        try {
+            if (window.ChanceBackend) {
+                await window.ChanceBackend.saveProfile({
+                    first_name: name,
+                    age: Number(age),
+                    location,
+                    avatar_url: selectedAvatar,
+                    bio,
+                    interests: [...selectedInterests]
+                });
+            }
+        } catch (error) {
+            console.error("Could not save profile to Supabase.", error);
+            const message = $("settings-save-message");
+            if (message) {
+                message.textContent = "Saved locally — Supabase save failed.";
+                message.classList.add("show");
+                window.setTimeout(() => message.classList.remove("show"), 3000);
+            }
+            return;
+        }
+
+        const message = $("settings-save-message");
+        if (message) {
+            message.textContent = "✓ Profile updated successfully!";
+            message.classList.add("show");
+            window.setTimeout(() => message.classList.remove("show"), 3000);
+        }
+    }
+
+    function setupProfilePopover() {
+        const trigger = $("topbar-profile-button");
+        const popover = $("profile-popover");
+        if (!trigger || !popover) return;
+
+        function closePopover() {
+            popover.hidden = true;
+            trigger.setAttribute("aria-expanded", "false");
+        }
+
+        trigger.addEventListener("click", event => {
+            event.stopPropagation();
+            const willOpen = popover.hidden;
+            popover.hidden = !willOpen;
+            trigger.setAttribute("aria-expanded", String(willOpen));
+            if (willOpen) renderProfileDetails();
+        });
+
+        document.addEventListener("click", event => {
+            if (!popover.contains(event.target) && !trigger.contains(event.target)) closePopover();
+        });
+
+        document.addEventListener("keydown", event => {
+            if (event.key === "Escape") closePopover();
+        });
+
+        const editButton = $("profile-edit-button");
+        if (editButton) {
+            editButton.addEventListener("click", () => {
+                closePopover();
+                const settingsNav = document.querySelector('.nav-link[data-page="settings"]');
+                if (settingsNav) settingsNav.click();
+            });
+        }
+    }
+
+    generateAgeOptions();
+    generateLocations();
+    generateAvatars();
+    generateInterests();
+    loadSettingsProfile();
+    setupProfilePopover();
+
+    // Refresh the settings UI after Supabase authentication loads the account profile.
+    document.addEventListener("chance:authenticated", () => {
+        loadSettingsProfile();
+    });
+
+    // Capture phase prevents the older profile-save listener from also firing.
+    document.addEventListener("click", event => {
+        const button = event.target.closest("#save-profile-btn");
+        if (!button) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        saveSettingsProfile();
+    }, true);
+});
