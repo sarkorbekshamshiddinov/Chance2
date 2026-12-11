@@ -229,7 +229,19 @@ function initDiscoverFilters() {
     fillAges(minEl, discoverFilters.minAge);
     fillAges(maxEl, discoverFilters.maxAge);
     locEl.value = discoverFilters.location || "";
+    const summaryEl = document.getElementById("filter-summary");
+    const filtersEl = document.getElementById("discover-filters");
+    const toggleBtn = document.getElementById("toggle-filters-btn");
+    const updateSummary = () => {
+        if (summaryEl) summaryEl.textContent = `${discoverFilters.minAge}–${discoverFilters.maxAge} · ${discoverFilters.location || "Anywhere"}`;
+    };
+    toggleBtn?.addEventListener("click", () => {
+        const collapsed = filtersEl?.classList.toggle("collapsed");
+        toggleBtn.setAttribute("aria-expanded", String(!collapsed));
+        toggleBtn.textContent = collapsed ? "⚙ Filters" : "✕ Close";
+    });
     const updateStatus = () => {
+        updateSummary();
         if (statusEl) {
             const active = discoverFilters.location || discoverFilters.minAge !== 18 || discoverFilters.maxAge !== 100;
             statusEl.textContent = active
@@ -244,6 +256,8 @@ function initDiscoverFilters() {
         localStorage.setItem("chanceDiscoverFilters", JSON.stringify(discoverFilters));
         await loadDiscoverProfiles();
         updateStatus();
+        filtersEl?.classList.add("collapsed");
+        if (toggleBtn) { toggleBtn.setAttribute("aria-expanded", "false"); toggleBtn.textContent = "⚙ Filters"; }
         if (!profiles.length) showToast("No profiles match those filters. Try widening them.");
     });
     document.getElementById("clear-filters-btn")?.addEventListener("click", async () => {
@@ -1223,6 +1237,12 @@ function openPage(pageName) {
 
     document.getElementById("page-subtitle").textContent =
         titles[pageName][1];
+
+    // Fix 9: on Discover, hide the top bar ("Welcome to Chance"
+    // + the jamshid profile chip). Discover already has its own
+    // heading, so the top bar is just a duplicate.
+    const topbar = document.querySelector(".topbar");
+    if (topbar) topbar.style.display = pageName === "discover" ? "none" : "";
 
 
     if (pageName === "home") {

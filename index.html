@@ -241,7 +241,12 @@
 
             </div>
 
-            <div class="discover-filters" id="discover-filters">
+            <div class="discover-filter-bar">
+                <span class="filter-summary" id="filter-summary">18–100 · Anywhere</span>
+                <button type="button" class="filter-toggle-btn" id="toggle-filters-btn" aria-expanded="false">⚙ Filters</button>
+            </div>
+
+            <div class="discover-filters collapsed" id="discover-filters">
                 <label>Age
                     <select id="filter-min-age"></select>
                     <span>to</span>
@@ -258,7 +263,7 @@
                         <option>Tokyo, Japan</option>
                     </select>
                 </label>
-                <button type="button" class="auth-primary-btn" id="apply-filters-btn">Apply filters</button>
+                <button type="button" class="auth-primary-btn" id="apply-filters-btn">Apply</button>
                 <button type="button" class="auth-secondary-btn" id="clear-filters-btn">Clear</button>
                 <p class="filter-status" id="filter-status"></p>
             </div>
