@@ -1217,33 +1217,8 @@ function openPage(pageName) {
     }
 
 
-    const titles = {
-
-        home: ["Welcome back", "Your Chance at a glance."],
-
-        discover: ["Welcome to Chance", "Discover new connections."],
-
-        matches: ["Your Matches", "Connections that started with a chance."],
-
-        messages: ["Messages", "Continue your conversations."],
-
-        settings: ["Settings", "Personalize your experience."]
-
-    };
-
-
-    document.getElementById("page-title").textContent =
-        titles[pageName][0];
-
-    document.getElementById("page-subtitle").textContent =
-        titles[pageName][1];
-
-    // Fix 9: on Discover, hide the top bar ("Welcome to Chance"
-    // + the jamshid profile chip). Discover already has its own
-    // heading, so the top bar is just a duplicate.
-    const topbar = document.querySelector(".topbar");
-    if (topbar) topbar.style.display = pageName === "discover" ? "none" : "";
-
+    // Fix 12: no top bar any more — each page has its own
+    // heading, so there is nothing to update here.
 
     if (pageName === "home") {
 

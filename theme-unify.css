@@ -576,3 +576,26 @@ body.dark-mode .chat-header p {
         font-size: 20px;
     }
 }
+
+/* =====================================
+   MINIMAL LAYOUT (Fix 12)
+   Top bar, Home hero and right panel are gone.
+   The app is now two columns: sidebar + main.
+===================================== */
+.app-container {
+    grid-template-columns: 230px minmax(0, 1fr) !important;
+}
+.right-panel {
+    display: none !important;
+}
+.main-content {
+    max-width: 720px;
+    margin: 0 auto;
+    width: 100%;
+}
+@media (max-width: 700px) {
+    .main-content {
+        max-width: none;
+        margin: 0;
+    }
+}
