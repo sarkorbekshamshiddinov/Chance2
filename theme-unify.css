@@ -109,3 +109,90 @@ body.dark-mode .right-panel .right-card {
 body.dark-mode .message.received {
     background: #33292B;
 }
+
+/* =====================================
+   HOME PAGE (Fix 4)
+===================================== */
+.home-hero {
+    background: var(--peach);
+    border-radius: 20px;
+    padding: 28px;
+    margin-bottom: 20px;
+}
+.home-hero h2 { font-size: 28px; color: var(--brown); }
+.home-hero p { color: var(--brown); opacity: 0.85; margin-top: 6px; }
+.home-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+}
+.home-card {
+    background: var(--card);
+    border: 1px solid var(--peach);
+    border-radius: 20px;
+    padding: 22px;
+}
+.home-card h3 { margin-bottom: 12px; color: var(--brown); }
+.home-avatar {
+    width: 96px; height: 96px; border-radius: 50%;
+    background: var(--peach); color: var(--brown);
+    display: grid; place-items: center;
+    font-size: 40px; font-weight: 800; overflow: hidden; margin-bottom: 12px;
+}
+.home-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.home-interests span {
+    display: inline-block; background: var(--peach); color: var(--brown);
+    border-radius: 999px; padding: 5px 12px; font-size: 12px; margin: 3px 3px 3px 0;
+}
+.home-stats { display: flex; gap: 18px; margin: 12px 0; }
+.home-stats div { text-align: center; }
+.home-stats strong { display: block; font-size: 28px; color: var(--terracotta); }
+.home-stats span { font-size: 12px; color: var(--light-brown); }
+.home-hint { font-size: 13px; color: var(--light-brown); }
+.home-actions-card .auth-primary-btn,
+.home-actions-card .home-action-btn { width: 100%; margin-top: 10px; }
+.home-profile-card .auth-primary-btn { width: 100%; margin-top: 14px; }
+
+/* =====================================
+   MOBILE THEME (Fix 4)
+   On phones the sidebar collapses to a thin top strip,
+   so the peach almost disappeared and the phone looked
+   white while the computer looked peach. These rules
+   bring the peach back on small screens.
+===================================== */
+@media (max-width: 700px) {
+    .app-container {
+        background: var(--background);
+    }
+    .sidebar {
+        background: var(--peach) !important;
+        border-bottom: 3px solid var(--terracotta);
+    }
+    .navigation {
+        background: var(--peach);
+    }
+    .nav-link.active {
+        background: var(--terracotta);
+        color: #FFFFFF;
+    }
+    .topbar {
+        background: var(--peach);
+        border-radius: 16px;
+        padding: 16px;
+        margin: -8px -4px 20px;
+    }
+    .main-content {
+        background:
+            linear-gradient(180deg, rgba(246, 205, 189, 0.55), rgba(246, 205, 189, 0) 260px),
+            var(--background) !important;
+    }
+    .home-hero {
+        padding: 20px;
+    }
+    .photo-upload-card {
+        padding: 20px 14px;
+    }
+    .photo-preview {
+        width: 130px; height: 130px;
+    }
+}

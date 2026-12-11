@@ -366,16 +366,17 @@ window.ChanceOnboarding = (() => {
                 Upload a clear photo of yourself. Do not use a photo of someone else — other people will think that person is you.
             </p>
 
-            <div class="onboarding-field">
-                <label for="onboarding-photo">Your photo (JPEG, PNG or WebP, max 5 MB)</label>
-                <input type="file" id="onboarding-photo" accept="image/jpeg,image/png,image/webp" capture="user">
-                <p class="auth-hint" id="onboarding-photo-status">${profile.image ? "Photo uploaded." : "No photo uploaded yet."}</p>
-                ${profile.image ? `<img src="${escapeHTML(profile.image)}" alt="Your uploaded photo" style="width:120px;height:120px;object-fit:cover;border-radius:50%;margin-top:10px;">` : ""}
-                ${profile.useInitials ? `<p class="auth-hint">Using your initials for now — no photo.</p>` : ""}
-            </div>
-
-            <div class="onboarding-field">
-                <button type="button" class="auth-secondary-btn" id="onboarding-use-initials">Use my initials instead</button>
+            <div class="photo-upload-card">
+                <div class="photo-preview">
+                    ${profile.image
+                        ? `<img src="${escapeHTML(profile.image)}" alt="Your uploaded photo">`
+                        : `<div class="photo-preview-initial">${escapeHTML((profile.name || "C").charAt(0).toUpperCase())}</div>`}
+                </div>
+                <p class="photo-preview-caption" id="onboarding-photo-status">${profile.image ? "Photo uploaded — looking good." : profile.useInitials ? "Using your initials for now — no photo." : "This is how others will see you."}</p>
+                <label class="photo-upload-btn" for="onboarding-photo">📷 &nbsp;Choose a photo</label>
+                <input type="file" id="onboarding-photo" accept="image/jpeg,image/png,image/webp" capture="user" hidden>
+                <p class="auth-hint">A clear photo of yourself, facing the camera. JPEG, PNG or WebP, max 5 MB. Do not use a photo of someone else.</p>
+                <button type="button" class="auth-secondary-btn photo-initials-btn" id="onboarding-use-initials">Use my initials instead</button>
                 <p class="auth-hint">Initials show just the first letter of your name. No face, no other person.</p>
             </div>
 

@@ -70,7 +70,7 @@
 
         <nav class="navigation">
 
-            <a href="#" class="nav-link active" data-page="discover">
+            <a href="#" class="nav-link active" data-page="home">
                 <span>⌂</span>
                 <span>Home</span>
             </a>
@@ -186,9 +186,52 @@
         </header>
 
 
+        <!-- HOME PAGE — a real dashboard, not a copy of Discover -->
+
+        <section id="home-page" class="page-section active">
+
+            <div class="home-hero">
+                <h2 id="home-greeting">Welcome back</h2>
+                <p>Here's your Chance at a glance.</p>
+            </div>
+
+            <div class="home-grid">
+                <div class="home-card home-profile-card">
+                    <div class="home-avatar" id="home-avatar">
+                        <img id="home-avatar-image" src="" alt="" hidden>
+                        <span id="home-avatar-initial">C</span>
+                    </div>
+                    <h3 id="home-name">Chance User</h3>
+                    <p id="home-meta">—</p>
+                    <p id="home-bio">No bio added yet.</p>
+                    <div id="home-interests" class="home-interests"></div>
+                    <button type="button" class="auth-primary-btn" id="home-edit-profile">Edit my profile</button>
+                </div>
+
+                <div class="home-card">
+                    <h3>Your numbers</h3>
+                    <div class="home-stats">
+                        <div><strong id="home-stat-matches">0</strong><span>Matches</span></div>
+                        <div><strong id="home-stat-messages">0</strong><span>Messages</span></div>
+                        <div><strong id="home-stat-likes">0</strong><span>Likes sent</span></div>
+                    </div>
+                    <p class="home-hint" id="home-hint">Start in Discover — like someone, and if they like you back, you'll match.</p>
+                </div>
+
+                <div class="home-card home-actions-card">
+                    <h3>What would you like to do?</h3>
+                    <button type="button" class="auth-primary-btn" data-goto="discover">Discover new people ♡</button>
+                    <button type="button" class="auth-secondary-btn home-action-btn" data-goto="matches">View my matches</button>
+                    <button type="button" class="auth-secondary-btn home-action-btn" data-goto="messages">Open messages</button>
+                </div>
+            </div>
+
+        </section>
+
+
         <!-- DISCOVER PAGE -->
 
-        <section id="discover-page" class="page-section active">
+        <section id="discover-page" class="page-section">
 
             <div class="discover-heading">
 

@@ -973,6 +973,63 @@ function scrollChatToBottom() {
 // PAGE NAVIGATION
 // =====================================
 
+// =====================================
+// HOME — dashboard, different from Discover
+// =====================================
+
+function renderHome() {
+    const name = currentUser.name || "Chance User";
+    const greeting = document.getElementById("home-greeting");
+    if (greeting) greeting.textContent = "Welcome back, " + name;
+    const nameEl = document.getElementById("home-name");
+    if (nameEl) nameEl.textContent = name;
+    const meta = document.getElementById("home-meta");
+    if (meta) {
+        const profile = (() => { try { return JSON.parse(localStorage.getItem("chanceUser")) || {}; } catch { return {}; } })();
+        const parts = [];
+        if (profile.age) parts.push(profile.age);
+        if (profile.location) parts.push(profile.location);
+        meta.textContent = parts.join(" · ") || "Complete your profile to get discovered.";
+    }
+    const bio = document.getElementById("home-bio");
+    if (bio) bio.textContent = currentUser.bio || "No bio added yet.";
+    const interestsEl = document.getElementById("home-interests");
+    if (interestsEl) {
+        const profile = (() => { try { return JSON.parse(localStorage.getItem("chanceUser")) || {}; } catch { return {}; } })();
+        const interests = profile.interests || [];
+        interestsEl.innerHTML = interests.length
+            ? interests.map(i => `<span>${i}</span>`).join("")
+            : "<span>No interests yet</span>";
+    }
+    const img = document.getElementById("home-avatar-image");
+    const initial = document.getElementById("home-avatar-initial");
+    const profile = (() => { try { return JSON.parse(localStorage.getItem("chanceUser")) || {}; } catch { return {}; } })();
+    if (img && initial) {
+        if (profile.image) { img.src = profile.image; img.hidden = false; initial.hidden = true; }
+        else { img.hidden = true; initial.hidden = false; initial.textContent = (name || "C").charAt(0).toUpperCase(); }
+    }
+    const m = document.getElementById("home-stat-matches");
+    if (m) m.textContent = String(matches.length || 0);
+    const msgCount = Object.values(conversations || {}).reduce((n, list) => n + (list ? list.length : 0), 0);
+    const msgEl = document.getElementById("home-stat-messages");
+    if (msgEl) msgEl.textContent = String(msgCount);
+    const hint = document.getElementById("home-hint");
+    if (hint) hint.textContent = matches.length
+        ? "You have " + matches.length + " match" + (matches.length === 1 ? "" : "es") + " — say hello in Messages."
+        : "Start in Discover — like someone, and if they like you back, you'll match.";
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-goto]").forEach(btn => {
+        btn.addEventListener("click", () => openPage(btn.dataset.goto));
+    });
+    const editBtn = document.getElementById("home-edit-profile");
+    if (editBtn) editBtn.addEventListener("click", () => openPage("settings"));
+    // Render home on first load, once the user is known.
+    setTimeout(renderHome, 500);
+});
+
+
 function openPage(pageName) {
 
     document.querySelectorAll(".page-section").forEach(page => {
@@ -1011,6 +1068,8 @@ function openPage(pageName) {
 
     const titles = {
 
+        home: ["Welcome back", "Your Chance at a glance."],
+
         discover: ["Welcome to Chance", "Discover new connections."],
 
         matches: ["Your Matches", "Connections that started with a chance."],
@@ -1027,6 +1086,13 @@ function openPage(pageName) {
 
     document.getElementById("page-subtitle").textContent =
         titles[pageName][1];
+
+
+    if (pageName === "home") {
+
+        renderHome();
+
+    }
 
 
     if (pageName === "matches") {
