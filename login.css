@@ -279,3 +279,22 @@
     border: 1px solid #E7DCCE;
 }
 .auth-primary-btn:disabled { opacity: .7; cursor: wait; }
+
+/* =====================================
+   BACK LINK AT THE TOP (Fix 14)
+   It used to sit at the very bottom of the form,
+   far from everything, looking like a footer.
+   Now it's a small back link at the top of the
+   form, right above the heading, where it belongs.
+   The form also no longer stretches vertically.
+===================================== */
+.auth-back-top {
+    margin: 0 0 18px;
+    align-self: flex-start;
+    text-align: left;
+    font-size: 14px;
+    font-weight: 600;
+}
+.auth-form {
+    margin: 0 auto !important;
+}

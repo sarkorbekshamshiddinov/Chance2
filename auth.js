@@ -158,13 +158,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     function showLogin() {
         renderAuth(`
             <form class="auth-form" id="login-form" novalidate>
+                <button type="button" class="auth-back auth-back-top" id="back-welcome">← Back to Welcome</button>
                 <h2>Welcome Back</h2><p class="auth-description">Log in to your Chance prototype account.</p>
                 <div class="auth-input-group"><label for="login-email">Email Address</label><input type="email" id="login-email" placeholder="you@example.com" autocomplete="email" required><p class="auth-error" id="login-email-error" aria-live="polite"></p></div>
                 <div class="auth-input-group"><label for="login-password">Password</label><div class="auth-password-wrap"><input type="password" id="login-password" placeholder="Enter your password" autocomplete="current-password" required><button class="password-toggle" type="button" data-toggle-password="login-password" aria-label="Show password">Show</button></div><p class="auth-error" id="login-password-error" aria-live="polite"></p></div>
                 <div class="remember-row"><label class="remember-label"><input type="checkbox" id="remember-me" checked> Remember Me</label><button type="button" class="auth-text-btn" id="forgot-password">Forgot Password?</button></div>
                 <button type="submit" class="auth-primary-btn">Login</button>
                 <div class="auth-switch">Don't have an account? <button type="button" id="go-signup">Sign Up</button></div>
-                <button type="button" class="auth-back" id="back-welcome">← Back to Welcome</button>
             </form>`,
             "Good to see you again.", "Sign in using the email and password for your test account.");
 
@@ -194,6 +194,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     function showSignup() {
         renderAuth(`
             <form class="auth-form" id="signup-form" novalidate>
+                <button type="button" class="auth-back auth-back-top" id="back-welcome">← Back to Welcome</button>
                 <h2>Create Account</h2><p class="auth-description">Create an account for testing the Chance prototype.</p>
                 <div class="auth-input-group"><label for="signup-name">First Name</label><input type="text" id="signup-name" placeholder="Your first name" maxlength="40" autocomplete="given-name" required><p class="auth-error" id="signup-name-error" aria-live="polite"></p></div>
                 <div class="auth-input-group"><label for="signup-email">Email Address</label><input type="email" id="signup-email" placeholder="you@example.com" autocomplete="email" required><p class="auth-error" id="signup-email-error" aria-live="polite"></p></div>
@@ -201,7 +202,6 @@ document.addEventListener("DOMContentLoaded", async () => {
                 <div class="auth-input-group"><label for="confirm-password">Confirm Password</label><div class="auth-password-wrap"><input type="password" id="confirm-password" placeholder="Confirm your password" autocomplete="new-password" required><button class="password-toggle" type="button" data-toggle-password="confirm-password" aria-label="Show password">Show</button></div><p class="auth-error" id="confirm-password-error" aria-live="polite"></p></div>
                 <button type="submit" class="auth-primary-btn">Create Account</button>
                 <div class="auth-switch">Already have an account? <button type="button" id="go-login">Login</button></div>
-                <button type="button" class="auth-back" id="back-welcome">← Back to Welcome</button>
             </form>`,
             "Every connection has a beginning.", "Set up a secure account for this prototype.");
 
@@ -255,10 +255,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     function showForgotPassword() {
         renderAuth(`
             <form class="auth-form" id="forgot-password-form" novalidate>
+                <button type="button" class="auth-back auth-back-top" id="back-to-login">← Back to Login</button>
                 <h2>Reset Password</h2><p class="auth-description">Enter your account email. Supabase will send a reset link.</p>
                 <div class="auth-input-group"><label for="reset-email">Email Address</label><input type="email" id="reset-email" placeholder="you@example.com" autocomplete="email" required><p class="auth-error" id="reset-email-error" aria-live="polite"></p></div>
                 <button type="submit" class="auth-primary-btn">Send Reset Link</button>
-                <button type="button" class="auth-back" id="back-to-login">← Back to Login</button>
             </form>`, "A fresh start is always possible.", "We will send a password reset link to your email address.");
         const form = document.getElementById("forgot-password-form");
         const email = document.getElementById("reset-email");
@@ -283,11 +283,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         recoveryMode = true;
         renderAuth(`
             <form class="auth-form" id="update-password-form" novalidate>
+                <button type="button" class="auth-back auth-back-top" id="back-to-login-from-recovery">← Back to Login</button>
                 <h2>Set a New Password</h2><p class="auth-description">Choose a new password for your Chance account.</p>
                 <div class="auth-input-group"><label for="new-password">New Password</label><div class="auth-password-wrap"><input type="password" id="new-password" placeholder="Create a new password" autocomplete="new-password" required><button class="password-toggle" type="button" data-toggle-password="new-password" aria-label="Show password">Show</button></div><p class="auth-hint">At least 8 characters, including uppercase, lowercase and a number.</p><p class="auth-error" id="new-password-error" aria-live="polite"></p></div>
                 <div class="auth-input-group"><label for="confirm-new-password">Confirm New Password</label><div class="auth-password-wrap"><input type="password" id="confirm-new-password" placeholder="Confirm your new password" autocomplete="new-password" required><button class="password-toggle" type="button" data-toggle-password="confirm-new-password" aria-label="Show password">Show</button></div><p class="auth-error" id="confirm-new-password-error" aria-live="polite"></p></div>
                 <button type="submit" class="auth-primary-btn">Update Password</button>
-                <button type="button" class="auth-back" id="back-to-login-from-recovery">← Back to Login</button>
             </form>`,
             "A fresh start is always possible.", "Set a new password to continue.");
         const form = document.getElementById("update-password-form");
