@@ -1,0 +1,154 @@
+/* =====================================
+   CHANCE — MOBILE FIXES (Phase 2.1)
+   Loaded after all other CSS, so these rules win on small screens.
+   Fixes: buttons overflowing / standing wrongly on phones,
+   auth + onboarding stacking, chat layout.
+===================================== */
+
+@media (max-width: 700px) {
+    /* Auth / welcome: stack instead of side-by-side */
+    .auth-container {
+        grid-template-columns: 1fr !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        min-height: 100dvh;
+    }
+    .auth-welcome {
+        padding: 24px 20px !important;
+    }
+    .auth-welcome-content h1 {
+        font-size: 26px !important;
+        line-height: 1.2;
+    }
+    .auth-form-section {
+        padding: 24px 18px 32px !important;
+    }
+    .auth-form {
+        max-width: 100% !important;
+    }
+    .auth-primary-btn,
+    .auth-secondary-btn {
+        width: 100% !important;
+        max-width: none !important;
+    }
+    .auth-welcome-buttons {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    /* Onboarding: buttons stack full-width, never side-by-side overflow */
+    .onboarding-container {
+        padding: 20px 16px !important;
+    }
+    .onboarding-buttons {
+        display: flex !important;
+        flex-direction: column-reverse !important;
+        gap: 10px !important;
+    }
+    .onboarding-buttons .auth-primary-btn,
+    .onboarding-back-btn {
+        width: 100% !important;
+        max-width: none !important;
+        flex: none !important;
+    }
+    .onboarding-step-names {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .avatar-grid {
+        grid-template-columns: repeat(2, 1fr) !important;
+    }
+    .interest-grid {
+        grid-template-columns: repeat(2, 1fr) !important;
+    }
+
+    /* Discover: actions stay centred, card fits screen */
+    .profile-actions {
+        gap: 16px !important;
+    }
+    .action-btn {
+        width: 56px !important;
+        height: 56px !important;
+        font-size: 24px !important;
+        flex: none;
+    }
+
+    /* Matches */
+    .matches-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 12px !important;
+    }
+
+    /* Chat: list on top, chat below — instead of a 105px squeezed column */
+    .chat-container {
+        display: flex !important;
+        flex-direction: column !important;
+        height: auto !important;
+        min-height: 560px;
+    }
+    .conversation-panel {
+        border-right: none !important;
+        border-bottom: 1px solid var(--border);
+        max-height: 160px;
+        overflow-y: auto;
+    }
+    .conversation-item {
+        flex-direction: row !important;
+        align-items: center !important;
+        text-align: left !important;
+        padding: 10px 12px !important;
+    }
+    .chat-panel {
+        flex: 1;
+        min-height: 380px;
+    }
+    .chat-messages {
+        min-height: 260px;
+    }
+    .chat-input-area {
+        flex-wrap: nowrap;
+    }
+    .chat-input-area input {
+        min-width: 0;
+    }
+    .send-button {
+        flex: none;
+    }
+
+    /* Settings / profile popover */
+    .settings-avatar-grid,
+    .settings-interest-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    .profile-popover {
+        left: 12px !important;
+        right: 12px !important;
+        width: auto !important;
+        max-width: none !important;
+    }
+    .match-modal {
+        width: calc(100% - 32px) !important;
+        max-width: 420px;
+        margin: 0 16px;
+    }
+
+    /* Top bar wraps instead of pushing buttons off-screen */
+    .topbar {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+}
+
+@media (max-width: 380px) {
+    .matches-grid {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+    .avatar-grid,
+    .interest-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    .profile-image {
+        height: 340px !important;
+    }
+}
