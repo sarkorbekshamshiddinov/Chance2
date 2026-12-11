@@ -540,6 +540,7 @@ body.dark-mode .chat-header p {
 .sidebar-avatar img[src=""] {
     display: none !important;
 }
+/* Desktop: popover drops down from the avatar circle. */
 .sidebar-avatar-wrap .profile-popover {
     position: absolute;
     top: 56px;
@@ -548,6 +549,25 @@ body.dark-mode .chat-header p {
     width: 320px;
     max-width: calc(100vw - 32px);
     z-index: 50;
+}
+/* Fix 11: on phones the rule above broke the popover — it was
+   absolutely positioned inside the narrow sidebar strip, so it
+   came out as a thin vertical strip off the right edge of the
+   screen and pushed the whole page sideways. On phones the
+   popover must be fixed and full-width, like it was before. */
+@media (max-width: 700px) {
+    .sidebar-avatar-wrap .profile-popover {
+        position: fixed !important;
+        top: 85px !important;
+        left: 12px !important;
+        right: 12px !important;
+        width: auto !important;
+        max-width: none !important;
+    }
+}
+/* Never show a broken image in the popover heading when there is no photo */
+#popover-avatar[src=""] {
+    display: none !important;
 }
 @media (max-width: 700px) {
     .sidebar-avatar {
