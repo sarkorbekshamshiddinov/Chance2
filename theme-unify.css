@@ -1,0 +1,111 @@
+/* =====================================
+   CHANCE — THEME UNIFY (Phase 2.3)
+   Same colours as the first page, used inside the app too.
+   No new colours: only the existing palette —
+   cream #FFF9F2, peach #F6CDBD, terracotta #C77E76,
+   brown #403832, sage #A8B8A0.
+   Loaded last, so these rules win.
+===================================== */
+
+/* Sidebar — like the peach panel on the Welcome page */
+.sidebar {
+    background: var(--peach);
+    border-right: none;
+}
+.sidebar .logo,
+.sidebar .nav-link,
+.sidebar .sidebar-bottom {
+    color: var(--brown);
+}
+.nav-link {
+    color: var(--brown);
+}
+.nav-link:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+.nav-link.active {
+    background: var(--terracotta);
+    color: #FFFFFF;
+}
+
+/* Main area — warm cream, with a soft peach tint at the top */
+.main-content {
+    background:
+        linear-gradient(180deg, rgba(246, 205, 189, 0.35), rgba(246, 205, 189, 0) 320px),
+        var(--background);
+}
+.topbar h1 {
+    color: var(--brown);
+}
+
+/* Right panel cards — peach tint, like the Welcome panel */
+.right-panel .right-card {
+    background: #FDEEE6;
+    border: 1px solid rgba(246, 205, 189, 0.9);
+}
+
+/* Discover profile card — peach frame, terracotta actions stay */
+.profile-card {
+    border: 2px solid var(--peach);
+    box-shadow: 0 12px 32px rgba(199, 126, 118, 0.18);
+}
+.profile-info {
+    background: linear-gradient(180deg, rgba(246, 205, 189, 0.55), rgba(255, 255, 255, 0.95));
+}
+.profile-info h2 {
+    color: var(--brown);
+}
+
+/* Matches / chat — peach for the active conversation */
+.conversation-item.active,
+.conversation-item:hover {
+    background: rgba(246, 205, 189, 0.55);
+}
+.chat-header {
+    background: var(--peach);
+}
+.chat-header h3,
+.chat-header p {
+    color: var(--brown);
+}
+.message.sent {
+    background: var(--terracotta);
+}
+.message.received {
+    background: #FDEEE6;
+    color: var(--brown);
+}
+
+/* Settings — peach section headers, terracotta save stays */
+.settings-card {
+    border: 1px solid var(--peach);
+}
+.settings-card h2 {
+    color: var(--brown);
+}
+
+/* Match modal — peach, like the Welcome panel */
+.match-modal {
+    background: var(--peach);
+}
+.match-modal h2,
+.match-modal p {
+    color: var(--brown);
+}
+
+/* Dark mode: keep the same idea, just darker peach */
+body.dark-mode .sidebar {
+    background: var(--peach);
+}
+body.dark-mode .main-content {
+    background:
+        linear-gradient(180deg, rgba(73, 60, 61, 0.6), rgba(73, 60, 61, 0) 320px),
+        var(--background);
+}
+body.dark-mode .right-panel .right-card {
+    background: #33292B;
+    border-color: rgba(73, 60, 61, 0.9);
+}
+body.dark-mode .message.received {
+    background: #33292B;
+}
