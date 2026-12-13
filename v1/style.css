@@ -196,3 +196,6 @@ body.dark-mode .review-box{background:#332620}
   .auth-hero-content h1{font-size:42px}
   .auth-form-section{justify-content:center;padding:48px 44px}
 }
+.app-logo{font-size:24px}
+.app-logo svg{width:38px;height:38px}
+.center-logo{justify-content:center}
