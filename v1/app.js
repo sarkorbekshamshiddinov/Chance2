@@ -1,0 +1,747 @@
+/* Chance Version 1 — frontend only.
+   TODO (Supabase): auth, profiles, likes/matches, messages, groups,
+   blocks/reports, photo upload to profile-photos bucket, snooze,
+   delete account. Until then everything is local + example data. */
+(function () {
+  "use strict";
+  var D = window.ChanceData;
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  };
+  var store = {
+    get: function (k, fallback) {
+      try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; }
+      catch (e) { return fallback; }
+    },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
+
+  var profile = store.get("chanceV1Profile", null);
+  var settings = store.get("chanceV1Settings", { darkMode: false, language: "", voiceMessages: true });
+  var state = store.get("chanceV1State", {
+    seen: {}, joined: {}, requested: {}, blocked: {},
+    matchMessages: {}, groupMessages: {}, snooze: ""
+  });
+  var draft = { gender: "", interests: [], lookingFor: "", lookingForPeople: [], photo: "", useInitials: false };
+  var chatContext = null; // {type:"match"|"group", id, title, subtitle, color, backPage}
+
+  function saveAll() {
+    store.set("chanceV1Profile", profile);
+    store.set("chanceV1Settings", settings);
+    store.set("chanceV1State", state);
+  }
+  function toast(msg) {
+    var t = $("toast"); t.textContent = msg; t.classList.add("show");
+    setTimeout(function () { t.classList.remove("show"); }, 2600);
+  }
+  function showScreen(id) {
+    document.querySelectorAll(".screen").forEach(function (s) { s.classList.remove("active"); });
+    $(id).classList.add("active");
+    window.scrollTo(0, 0);
+  }
+  function showPage(id) {
+    document.querySelectorAll(".page").forEach(function (p) { p.classList.remove("active"); });
+    $(id).classList.add("active");
+    document.querySelectorAll(".nav-btn").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.page === id);
+    });
+    $("bottom-nav").style.display = id === "page-chat" ? "none" : "flex";
+    window.scrollTo(0, 0);
+  }
+  function initial(name) { return (name || "?").trim().charAt(0).toUpperCase() || "?"; }
+  function applyTheme() {
+    document.body.classList.toggle("dark-mode", !!settings.darkMode);
+    $("s-dark").classList.toggle("on", !!settings.darkMode);
+    var voiceOn = settings.voiceMessages !== false;
+    $("s-voice").classList.toggle("on", voiceOn);
+    $("chat-mic").classList.toggle("off", !voiceOn);
+    $("chat-mic").title = voiceOn ? "Voice message" : "Voice messages are off in Settings";
+  }
+  function applyAvatar() {
+    var btn = $("avatar-btn");
+    if (profile && profile.photo) {
+      btn.textContent = ""; btn.style.backgroundImage = "url(" + profile.photo + ")";
+    } else {
+      btn.style.backgroundImage = "none";
+      btn.textContent = profile ? initial(profile.name) : "?";
+    }
+    var s = $("s-avatar");
+    if (profile && profile.photo) {
+      s.textContent = ""; s.style.backgroundImage = "url(" + profile.photo + ")";
+    } else {
+      s.style.backgroundImage = "none";
+      s.textContent = profile ? initial(profile.name) : "?";
+    }
+    if (profile) {
+      $("s-name").textContent = profile.name + (profile.age ? ", " + profile.age : "");
+      $("s-summary").textContent = [profile.location,
+        profile.lookingForPeople && profile.lookingForPeople.length
+          ? "Looking for: " + profile.lookingForPeople.join(", ") : "Who are you looking for? Not chosen yet",
+        profile.lookingFor].filter(Boolean).join(" · ");
+    }
+  }
+
+  /* ---------- navigation ---------- */
+  document.querySelectorAll("[data-go]").forEach(function (b) {
+    b.addEventListener("click", function () { showScreen(b.dataset.go); });
+  });
+  document.querySelectorAll(".nav-btn").forEach(function (b) {
+    b.addEventListener("click", function () { showPage(b.dataset.page); });
+  });
+  $("avatar-btn").addEventListener("click", function () { showPage("page-settings"); });
+
+  function enterApp() {
+    showScreen("screen-app"); showPage("page-home");
+    applyAvatar(); renderSettingsLooking(); renderHome(); renderGroups(); renderMatches();
+  }
+
+  /* ---------- auth (local only) ---------- */
+  $("login-btn").addEventListener("click", function () {
+    if (!$("login-email").value.trim() || !$("login-password").value) {
+      $("login-error").textContent = "Write your email and password."; return;
+    }
+    $("login-error").textContent = "";
+    if (profile) { enterApp(); } else { showScreen("screen-profile"); }
+  });
+  document.querySelectorAll("[data-toggle-password]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var input = $(b.dataset.togglePassword);
+      if (!input) { return; }
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      b.textContent = show ? "Hide" : "Show";
+      b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    });
+  });
+  $("signup-btn").addEventListener("click", function () {
+    var name = $("signup-name").value.trim();
+    var email = $("signup-email").value.trim();
+    var pw = $("signup-password").value;
+    var err = "";
+    if (name.length < 2) { err = "Write your first name."; }
+    else if (!email || email.indexOf("@") < 0) { err = "Write a real email address."; }
+    else if (pw.length < 8 || !/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/[0-9]/.test(pw)) {
+      err = "Password: at least 8 characters, including uppercase, lowercase and a number.";
+    }
+    else if ($("signup-confirm").value !== pw) { err = "Passwords do not match."; }
+    $("signup-error").textContent = err;
+    if (err) { return; }
+    if (!$("p-name").value.trim()) {
+      $("p-name").value = name;
+      $("p-photo-preview").textContent = initial(name);
+    }
+    showScreen("screen-profile"); updateReview();
+  });
+  $("reset-btn").addEventListener("click", function () {
+    var email = $("reset-email").value.trim();
+    if (!email || email.indexOf("@") < 0) {
+      $("reset-error").textContent = "Write your account email address.";
+      $("reset-success").hidden = true; return;
+    }
+    $("reset-error").textContent = "";
+    var ok = $("reset-success");
+    ok.hidden = false;
+    ok.textContent = "If an account exists for " + email + ", a reset link is on its way. " +
+      "(Example version: no real email is sent until the backend is connected.)";
+  });
+
+  /* ---------- profile form ---------- */
+  var langSel = $("p-language"), sLang = $("s-language");
+  D.languages.forEach(function (l) {
+    langSel.insertAdjacentHTML("beforeend", "<option>" + esc(l) + "</option>");
+    sLang.insertAdjacentHTML("beforeend", "<option>" + esc(l) + "</option>");
+  });
+  if (settings.language) { langSel.value = settings.language; sLang.value = settings.language; }
+
+  function chipGroup(container, values, multi, onChange, multiArray) {
+    container.innerHTML = "";
+    values.forEach(function (v) {
+      var b = document.createElement("button");
+      b.className = "chip"; b.textContent = v; b.dataset.value = v;
+      if (multi && multiArray && multiArray.indexOf(v) >= 0) { b.classList.add("selected"); }
+      b.addEventListener("click", function () {
+        if (multi) {
+          var arr = multiArray || draft.interests;
+          var i = arr.indexOf(v);
+          if (i >= 0) { arr.splice(i, 1); b.classList.remove("selected"); }
+          else { arr.push(v); b.classList.add("selected"); }
+          if (onChange) { onChange(arr); }
+        } else {
+          container.querySelectorAll(".chip").forEach(function (c) { c.classList.remove("selected"); });
+          b.classList.add("selected"); onChange(v);
+        }
+      });
+      container.appendChild(b);
+    });
+  }
+  chipGroup($("p-gender"), ["Man", "Woman", "Other"], false, function (v) { draft.gender = v; });
+  chipGroup($("p-looking-people"), D.lookingForPeople, true, null, draft.lookingForPeople);
+  chipGroup($("p-looking"), D.lookingFor, false, function (v) { draft.lookingFor = v; });
+
+  var interestsBox = $("p-interests");
+  D.interestGroups.forEach(function (g) {
+    var label = document.createElement("div");
+    label.className = "interest-group-label"; label.textContent = g.label;
+    interestsBox.appendChild(label);
+    var row = document.createElement("div"); row.className = "chip-row";
+    interestsBox.appendChild(row);
+    chipGroup(row, g.items, true, null, draft.interests);
+  });
+
+  $("p-name").addEventListener("input", function () {
+    if (!draft.photo) { $("p-photo-preview").textContent = initial(this.value); }
+  });
+  $("p-photo").addEventListener("change", function () {
+    var file = this.files && this.files[0];
+    if (!file) { return; }
+    if (file.size > 5 * 1024 * 1024) { toast("Photo is too big — max 5 MB."); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      draft.photo = reader.result; draft.useInitials = false;
+      var prev = $("p-photo-preview");
+      prev.textContent = ""; prev.style.backgroundImage = "url(" + draft.photo + ")";
+      $("p-photo-caption").textContent = "Your photo";
+      $("p-photo-note").textContent = "Your own photo. Good — clear and facing the camera.";
+    };
+    reader.readAsDataURL(file);
+  });
+  $("p-initials").addEventListener("click", function () {
+    draft.photo = ""; draft.useInitials = true;
+    var prev = $("p-photo-preview");
+    prev.style.backgroundImage = "none";
+    prev.textContent = initial($("p-name").value);
+    $("p-photo-caption").textContent = "Using initials";
+    $("p-photo-note").textContent = "Using initials — no photo yet. You can add your own photo later.";
+  });
+
+  function updateReview() {
+    var name = $("p-name").value.trim(), age = $("p-age").value.trim();
+    var loc = $("p-location").value.trim(), bio = $("p-bio").value.trim();
+    var parts = [];
+    if (name) { parts.push(name + (age ? ", " + age : "")); }
+    if (draft.gender) { parts.push(draft.gender); }
+    if (loc) { parts.push(loc + " area"); }
+    if (draft.photo) { parts.push("own photo"); }
+    else if (draft.useInitials) { parts.push("initials, no photo yet"); }
+    if (bio) { parts.push("\u201C" + bio + "\u201D"); }
+    if (draft.interests.length) { parts.push(draft.interests.join(" · ")); }
+    if ($("p-studies").value.trim()) { parts.push($("p-studies").value.trim()); }
+    if (draft.lookingForPeople.length) { parts.push("Looking for: " + draft.lookingForPeople.join(", ")); }
+    if (draft.lookingFor) { parts.push("What I'm looking for: " + draft.lookingFor); }
+    $("profile-review").textContent = parts.length
+      ? parts.join(" — ")
+      : "Your profile preview will appear here as you fill it in.";
+    var done = [langSel.value, name, age, draft.gender, loc,
+      (draft.photo || draft.useInitials) ? "x" : "",
+      draft.interests.length ? "x" : "",
+      draft.lookingForPeople.length ? "x" : "", draft.lookingFor]
+      .filter(Boolean).length;
+    $("profile-progress").style.width = Math.max(12, Math.round(done / 9 * 100)) + "%";
+  }
+  ["p-language","p-name","p-age","p-location","p-bio","p-studies"].forEach(function (id) {
+    $(id).addEventListener("input", updateReview);
+    $(id).addEventListener("change", updateReview);
+  });
+  $("screen-profile").addEventListener("click", function () {
+    setTimeout(updateReview, 0);
+  });
+
+  $("profile-save").addEventListener("click", function () {
+    var name = $("p-name").value.trim();
+    var age = parseInt($("p-age").value, 10);
+    var location = $("p-location").value.trim();
+    var err = "";
+    if (!langSel.value) { err = "Choose your language."; }
+    else if (!name) { err = "Write your name."; }
+    else if (!age || age < 18 || age > 100) { err = "Write your real age (18+)."; }
+    else if (!draft.gender) { err = "Choose Man, Woman or Other."; }
+    else if (!location) { err = "Write where you live."; }
+    else if (!draft.photo && !draft.useInitials) { err = "Choose your own photo, or use initials."; }
+    else if (draft.interests.length < 1) { err = "Choose at least 1 interest."; }
+    else if (!draft.lookingForPeople.length) { err = "Choose who you are looking for: Men, Women or Others."; }
+    else if (!draft.lookingFor) { err = "Choose what you are looking for."; }
+    $("profile-error").textContent = err;
+    if (err) { return; }
+    profile = {
+      name: name, age: age, gender: draft.gender, location: location,
+      photo: draft.photo, useInitials: draft.useInitials,
+      interests: draft.interests.slice(), bio: $("p-bio").value.trim(), studiesWork: $("p-studies").value.trim(),
+      lookingFor: draft.lookingFor, lookingForPeople: draft.lookingForPeople.slice(),
+      language: langSel.value
+    };
+    settings.language = langSel.value; sLang.value = langSel.value;
+    saveAll(); renderSettingsLooking(); enterApp(); toast("Profile saved on this device.");
+  });
+
+  /* ---------- Home ---------- */
+  function lookingForPeople() {
+    return (profile && profile.lookingForPeople) || [];
+  }
+  function feedProfiles() {
+    // Strict: only the genders he chose, never his own profile,
+    // never fill the feed with wrong-gender profiles.
+    return D.profiles.filter(function (p) {
+      return p.id !== "me" && D.matchesLookingFor(p.gender, lookingForPeople());
+    });
+  }
+  function nextProfile() {
+    return feedProfiles().find(function (p) {
+      return !state.seen[p.id] && !state.blocked[p.id];
+    }) || null;
+  }
+  function renderHome() {
+    var box = $("home-card");
+    var p = nextProfile();
+    if (!p) {
+      if (!lookingForPeople().length) {
+        box.innerHTML = '<div class="card empty"><div class="profile-name">Who are you looking for?</div>' +
+          "<p>Choose Men, Women or Others first. Your feed will only show the people you choose — nothing is chosen for you.</p>" +
+          '<button class="btn btn-primary" id="home-choose">Choose in Settings</button></div>';
+        $("home-choose").addEventListener("click", function () { showPage("page-settings"); });
+        return;
+      }
+      box.innerHTML = '<div class="card empty"><div class="profile-name">No more profiles for now</div>' +
+        "<p>You are looking for: " + esc(lookingForPeople().join(", ")) +
+        ". No new profiles match that choice right now. We will not show you other people to fill the feed.</p>" +
+        '<button class="btn btn-secondary" id="home-change">Change who I\'m looking for</button>' +
+        '<button class="btn btn-ghost" id="home-again">See examples again</button></div>';
+      $("home-change").addEventListener("click", function () { showPage("page-settings"); });
+      $("home-again").addEventListener("click", function () {
+        state.seen = {}; saveAll(); renderHome();
+      });
+      return;
+    }
+    box.innerHTML =
+      '<div class="profile-card">' +
+      '<div class="profile-avatar" style="background:' + esc(p.color) + '">' + esc(initial(p.name)) + "</div>" +
+      '<div class="profile-name">' + esc(p.name) + ", " + p.age + "</div>" +
+      '<div class="profile-meta">' + esc(p.area) + " · " + esc(p.distance) + "</div>" +
+      "<div>" + esc(p.studiesWork) + "</div>" +
+      '<div class="tag-row">' + p.interests.map(function (i) {
+        return '<span class="tag">' + esc(i) + "</span>";
+      }).join("") + "</div>" +
+      '<div class="small-note">What I\'m looking for: ' + esc(p.lookingFor) + "</div>" +
+      '<div class="prompt-box"><div class="prompt-q">' + esc(p.promptQ) + "</div><div>" +
+      esc(p.promptA) + "</div></div>" +
+      '<div class="swipe-row"><button class="swipe-btn" id="pass-btn">✕ Pass</button>' +
+      '<button class="swipe-btn like" id="like-btn">♡ Like</button></div>' +
+      '<div class="safety-row"><button id="block-btn">Block</button>' +
+      '<button id="report-btn">Report</button></div>' +
+      '<p class="small-note">Example profile</p></div>';
+    $("pass-btn").addEventListener("click", function () {
+      state.seen[p.id] = "pass"; saveAll(); renderHome();
+    });
+    $("like-btn").addEventListener("click", function () {
+      state.seen[p.id] = "like"; saveAll();
+      var isMatch = D.matches.some(function (m) { return m.profileId === p.id; });
+      toast(isMatch ? "It's a match with " + p.name + " — see Matches." : "Liked " + p.name + ".");
+      renderHome(); renderMatches();
+    });
+    $("block-btn").addEventListener("click", function () {
+      if (confirm("Block " + p.name + "? You will not see each other again.")) {
+        state.blocked[p.id] = true; saveAll(); toast(p.name + " blocked."); renderHome();
+      }
+    });
+    $("report-btn").addEventListener("click", function () {
+      var reason = prompt("Report " + p.name + " — why? (spam, harassment, fake profile, other)");
+      if (reason) { toast("Report saved. Thank you for keeping Chance safe."); }
+    });
+  }
+
+  /* ---------- Groups ---------- */
+  function groupJoined(g) { return g.joined || !!state.joined[g.id]; }
+  function groupCard(g) {
+    var joined = groupJoined(g);
+    var requested = !!state.requested[g.id];
+    var btn = joined
+      ? '<button class="mini-btn done" data-open-group="' + g.id + '">Open chat</button>'
+      : requested
+        ? '<button class="mini-btn request" disabled>Requested</button>'
+        : g.visibility === "private"
+          ? '<button class="mini-btn request" data-join-group="' + g.id + '">Request</button>'
+          : '<button class="mini-btn" data-join-group="' + g.id + '">Join</button>';
+    return '<div class="group-card"><div class="group-avatar">' + esc(initial(g.name)) + "</div>" +
+      '<div class="row-main"><div class="row-title">' + esc(g.name) +
+      ' <span class="pill">' + (g.visibility === "private" ? "Private" : "Public") + "</span>" +
+      (joined && g.unread ? ' <span class="badge">' + g.unread + "</span>" : "") + "</div>" +
+      '<div class="row-sub">' + esc(g.purpose) + "<br>" + esc(g.area) + " · " + esc(g.distance) +
+      " · " + g.members + " members</div></div>" + btn + "</div>";
+  }
+  function renderGroups() {
+    var myInterests = profile ? profile.interests : [];
+    var mine = D.groups.filter(groupJoined);
+    var forYou = D.groups.filter(function (g) {
+      return !groupJoined(g) && g.interests.some(function (i) { return myInterests.indexOf(i) >= 0; });
+    });
+    var other = D.groups.filter(function (g) {
+      return !groupJoined(g) && forYou.indexOf(g) < 0;
+    });
+    var html = '<div class="section-title">My groups</div>';
+    html += mine.length ? mine.map(groupCard).join("")
+      : '<div class="card empty">No groups yet. Join one below.</div>';
+    html += '<div class="section-title">For your interests</div>';
+    html += forYou.length ? forYou.map(groupCard).join("")
+      : '<div class="card empty">Groups for your interests will appear here.</div>';
+    html += '<div class="section-title">Other groups</div>';
+    html += other.length ? other.map(groupCard).join("")
+      : '<div class="card empty">No other groups right now.</div>';
+    $("groups-list").innerHTML = html;
+    document.querySelectorAll("[data-join-group]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var g = D.groups.find(function (x) { return x.id === b.dataset.joinGroup; });
+        if (g.visibility === "private") {
+          state.requested[g.id] = true; toast("Request sent to the group admin.");
+        } else {
+          state.joined[g.id] = true; toast("You joined " + g.name + ".");
+        }
+        saveAll(); renderGroups();
+      });
+    });
+    document.querySelectorAll("[data-open-group]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var g = D.groups.find(function (x) { return x.id === b.dataset.openGroup; });
+        openChat({ type: "group", id: g.id, title: g.name,
+          subtitle: g.members + " members · " + g.area, color: "#A8B8A0", backPage: "page-groups" });
+      });
+    });
+  }
+
+  /* ---------- Matches + chat ---------- */
+  function matchMessages(m) {
+    return state.matchMessages[m.id] || m.messages;
+  }
+  function renderMatches() {
+    var box = $("matches-list");
+    if (!D.matches.length) {
+      box.innerHTML = '<div class="card empty">No matches yet. Like someone on Home.</div>';
+      return;
+    }
+    box.innerHTML = D.matches.map(function (m) {
+      var msgs = matchMessages(m);
+      var lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
+      var last = lastMsg ? (lastMsg.type === "voice" ? "🎙 Voice message · " + fmtDur(lastMsg.duration || 0) : lastMsg.text) : m.preview;
+      return '<button class="match-row" data-match="' + m.id + '">' +
+        '<span class="match-avatar" style="background:' + esc(m.color) + '">' + esc(initial(m.name)) + "</span>" +
+        '<span class="row-main"><span class="row-title">' + esc(m.name) + "</span><br>" +
+        '<span class="row-sub">' + esc(last) + "</span></span>" +
+        (m.unread ? '<span class="badge">' + m.unread + "</span>" : "") +
+        '<span class="row-sub">' + esc(m.time) + "</span></button>";
+    }).join("");
+    document.querySelectorAll("[data-match]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var m = D.matches.find(function (x) { return x.id === b.dataset.match; });
+        m.unread = 0;
+        openChat({ type: "match", id: m.id, title: m.name,
+          subtitle: "You matched — chat here", color: m.color, backPage: "page-matches" });
+        renderMatches();
+      });
+    });
+  }
+  function chatMessages() {
+    if (chatContext.type === "match") {
+      var m = D.matches.find(function (x) { return x.id === chatContext.id; });
+      return matchMessages(m);
+    }
+    return state.groupMessages[chatContext.id] || D.groupChats[chatContext.id] || [];
+  }
+  function fmtDur(sec) {
+    sec = Math.max(0, Math.round(sec || 0));
+    return Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2);
+  }
+  function voiceBars() {
+    var heights = [10,18,12,24,14,20,9,16,22,11,18,13,21,10,15,19];
+    return '<span class="voice-bars">' + heights.map(function (h) {
+      return '<i style="height:' + h + 'px"></i>';
+    }).join("") + "</span>";
+  }
+  function renderChat() {
+    var msgs = chatMessages();
+    $("chat-messages").innerHTML = msgs.length ? msgs.map(function (msg, idx) {
+      var mine = msg.from === "me";
+      var sender = (!mine && chatContext.type === "group")
+        ? '<span class="sender">' + esc(msg.from) + "</span>" : "";
+      if (msg.type === "voice") {
+        return '<div class="bubble voice' + (mine ? " me" : "") + '">' + sender +
+          '<div class="voice-row"><button class="voice-play" data-voice="' + idx +
+          '" aria-label="Play voice message">▶</button>' + voiceBars() + "</div>" +
+          '<div class="voice-meta"><span>' + fmtDur(msg.duration) + "</span>" +
+          (msg.example ? "<span>Example voice message</span>" : "") +
+          '<button class="voice-speed" data-speed="' + idx + '">1x</button></div></div>';
+      }
+      return '<div class="bubble' + (mine ? " me" : "") + '">' + sender + esc(msg.text) + "</div>";
+    }).join("") : '<div class="empty">Say hello.</div>';
+    document.querySelectorAll("[data-voice]").forEach(function (b) {
+      b.addEventListener("click", function () { playVoice(parseInt(b.dataset.voice, 10), b); });
+    });
+    document.querySelectorAll("[data-speed]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var speeds = [1, 1.5, 2];
+        var cur = parseFloat(b.textContent) || 1;
+        var next = speeds[(speeds.indexOf(cur) + 1) % speeds.length];
+        b.textContent = next + "x";
+        if (currentAudio) { currentAudio.playbackRate = next; }
+      });
+    });
+    var box = $("chat-messages");
+    box.scrollTop = box.scrollHeight;
+  }
+  var currentAudio = null, currentBtn = null, exampleCtx = null;
+  function stopPlayback() {
+    if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+    if (currentBtn) { currentBtn.textContent = "▶"; currentBtn = null; }
+  }
+  function fillBars(btn, ratio) {
+    var bars = btn.closest(".bubble").querySelectorAll(".voice-bars i");
+    var filled = Math.round(bars.length * Math.min(1, Math.max(0, ratio)));
+    bars.forEach(function (bar, i) { bar.classList.toggle("filled", i < filled); });
+  }
+  function playVoice(idx, btn) {
+    var msg = chatMessages()[idx];
+    if (!msg) { return; }
+    if (currentBtn === btn && currentAudio && !currentAudio.paused) {
+      currentAudio.pause(); btn.textContent = "▶"; return;
+    }
+    stopPlayback();
+    if (msg.audio) {
+      currentAudio = new Audio(msg.audio); currentBtn = btn;
+      var speedBtn = btn.closest(".bubble").querySelector(".voice-speed");
+      currentAudio.playbackRate = speedBtn ? (parseFloat(speedBtn.textContent) || 1) : 1;
+      btn.textContent = "❚❚";
+      currentAudio.addEventListener("timeupdate", function () {
+        if (currentAudio && currentAudio.duration) {
+          fillBars(btn, currentAudio.currentTime / currentAudio.duration);
+        }
+      });
+      currentAudio.addEventListener("ended", function () {
+        fillBars(btn, 1); stopPlayback();
+      });
+      currentAudio.play().catch(function () {
+        stopPlayback(); toast("Could not play this voice message here.");
+      });
+      return;
+    }
+    // Example bubble: honest short sample tone, not a real person's voice.
+    try {
+      exampleCtx = exampleCtx || new (window.AudioContext || window.webkitAudioContext)();
+      var osc = exampleCtx.createOscillator(), gain = exampleCtx.createGain();
+      osc.frequency.value = 520; gain.gain.value = 0.06;
+      osc.connect(gain); gain.connect(exampleCtx.destination);
+      btn.textContent = "❚❚"; currentBtn = btn;
+      var start = Date.now();
+      var tick = setInterval(function () {
+        var r = (Date.now() - start) / 1800;
+        fillBars(btn, r);
+        if (r >= 1) { clearInterval(tick); btn.textContent = "▶"; currentBtn = null; }
+      }, 90);
+      osc.start(); osc.stop(exampleCtx.currentTime + 1.8);
+      toast("Example voice message — record your own with the mic.");
+    } catch (e) {
+      toast("Example voice message. Record your own with the mic button.");
+    }
+  }
+  function openChat(ctx) {
+    chatContext = ctx;
+    $("chat-title").textContent = ctx.title;
+    $("chat-subtitle").textContent = ctx.subtitle;
+    var av = $("chat-avatar");
+    av.textContent = initial(ctx.title); av.style.background = ctx.color;
+    showPage("page-chat"); renderChat();
+  }
+  $("chat-back").addEventListener("click", function () {
+    showPage(chatContext ? chatContext.backPage : "page-matches");
+  });
+  function sendMessage() {
+    var input = $("chat-input");
+    var text = input.value.trim();
+    if (!text || !chatContext) { return; }
+    var msgs = chatMessages().slice();
+    msgs.push({ from: "me", text: text });
+    if (chatContext.type === "match") { state.matchMessages[chatContext.id] = msgs; }
+    else { state.groupMessages[chatContext.id] = msgs; }
+    saveAll(); input.value = ""; renderChat();
+  }
+  $("chat-send").addEventListener("click", sendMessage);
+  $("chat-input").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { sendMessage(); }
+  });
+
+
+  /* ---------- voice recording (local only) ---------- */
+  var recorder = null, recStream = null, recChunks = [], recStart = 0, recTimer = null, recSending = false;
+  function stopRecTracks() {
+    if (recStream) { recStream.getTracks().forEach(function (t) { t.stop(); }); recStream = null; }
+    if (recTimer) { clearInterval(recTimer); recTimer = null; }
+    $("recording-bar").hidden = true;
+    recorder = null;
+  }
+  function finishRecording(send) {
+    if (!recorder) { stopRecTracks(); return; }
+    recSending = send;
+    if (recorder.state !== "inactive") { recorder.stop(); }
+    else { stopRecTracks(); }
+  }
+  $("chat-mic").addEventListener("click", function () {
+    if (settings.voiceMessages === false) {
+      toast("Voice messages are off. Turn them on in Settings."); return;
+    }
+    if (!chatContext) { return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+      toast("Voice recording is not available in this browser. You can still write a message.");
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      recStream = stream; recChunks = []; recSending = false;
+      recorder = new MediaRecorder(stream);
+      recorder.addEventListener("dataavailable", function (e) {
+        if (e.data && e.data.size) { recChunks.push(e.data); }
+      });
+      recorder.addEventListener("stop", function () {
+        var duration = Math.max(1, Math.round((Date.now() - recStart) / 1000));
+        var blob = new Blob(recChunks, { type: recorder.mimeType || "audio/webm" });
+        var shouldSend = recSending;
+        stopRecTracks();
+        if (!shouldSend || !blob.size) { return; }
+        var reader = new FileReader();
+        reader.onload = function () {
+          var msgs = chatMessages().slice();
+          msgs.push({ from: "me", type: "voice", duration: duration, audio: reader.result });
+          if (chatContext.type === "match") { state.matchMessages[chatContext.id] = msgs; }
+          else { state.groupMessages[chatContext.id] = msgs; }
+          saveAll(); renderChat(); renderMatches();
+          toast("Voice message sent (saved on this device for now).");
+        };
+        reader.readAsDataURL(blob);
+      });
+      recStart = Date.now();
+      $("recording-bar").hidden = false;
+      $("rec-timer").textContent = "0:00";
+      $("rec-note").textContent = "Recording… tap Send voice when done.";
+      recorder.start();
+      recTimer = setInterval(function () {
+        var sec = Math.floor((Date.now() - recStart) / 1000);
+        $("rec-timer").textContent = fmtDur(sec);
+        if (sec >= 110 && sec < 120) { $("rec-note").textContent = "Almost 2:00 — finishing soon."; }
+        if (sec >= 120) { finishRecording(true); }
+      }, 250);
+    }).catch(function () {
+      toast("Microphone permission was not given, so no voice message was recorded.");
+    });
+  });
+  $("rec-cancel").addEventListener("click", function () {
+    finishRecording(false); toast("Voice message cancelled.");
+  });
+  $("rec-send").addEventListener("click", function () { finishRecording(true); });
+
+  /* ---------- Settings ---------- */
+  function renderSettingsLooking() {
+    var box = $("s-looking-people");
+    if (!box) { return; }
+    var current = lookingForPeople().slice();
+    chipGroup(box, D.lookingForPeople, true, function (arr) {
+      if (!arr.length) {
+        toast("Choose at least one: Men, Women or Others.");
+        renderSettingsLooking(); return;
+      }
+      if (profile) {
+        profile.lookingForPeople = arr.slice();
+        draft.lookingForPeople = arr.slice();
+        saveAll(); applyAvatar(); renderHome();
+        toast("Feed updated: showing " + arr.join(", ") + " only.");
+      } else {
+        draft.lookingForPeople = arr.slice();
+      }
+    }, current);
+  }
+  function syncChips(containerId, selected) {
+    document.querySelectorAll("#" + containerId + " .chip").forEach(function (c) {
+      c.classList.toggle("selected", selected.indexOf(c.dataset.value) >= 0);
+    });
+  }
+  function prefillProfileForm() {
+    if (!profile) { return; }
+    draft.gender = profile.gender || "";
+    draft.interests.length = 0;
+    (profile.interests || []).forEach(function (i) { draft.interests.push(i); });
+    draft.lookingFor = profile.lookingFor || "";
+    draft.lookingForPeople = (profile.lookingForPeople || []).slice();
+    draft.photo = profile.photo || "";
+    draft.useInitials = !!profile.useInitials;
+    $("p-name").value = profile.name || "";
+    $("p-age").value = profile.age || "";
+    $("p-location").value = profile.location || "";
+    $("p-bio").value = profile.bio || "";
+    $("p-studies").value = profile.studiesWork || "";
+    if (profile.language) { langSel.value = profile.language; }
+    syncChips("p-gender", draft.gender ? [draft.gender] : []);
+    syncChips("p-looking", draft.lookingFor ? [draft.lookingFor] : []);
+    // Rebuild multi chip groups so selected state matches the draft arrays.
+    chipGroup($("p-looking-people"), D.lookingForPeople, true, null, draft.lookingForPeople);
+    document.querySelectorAll("#p-interests .chip").forEach(function (c) {
+      c.classList.toggle("selected", draft.interests.indexOf(c.dataset.value) >= 0);
+    });
+    var prev = $("p-photo-preview");
+    if (draft.photo) {
+      prev.textContent = ""; prev.style.backgroundImage = "url(" + draft.photo + ")";
+      $("p-photo-caption").textContent = "Your photo";
+    } else {
+      prev.style.backgroundImage = "none"; prev.textContent = initial(profile.name);
+      $("p-photo-caption").textContent = draft.useInitials ? "Using initials" : "No photo yet";
+    }
+    updateReview();
+  }
+  $("s-edit").addEventListener("click", function () {
+    prefillProfileForm(); showScreen("screen-profile");
+  });
+  sLang.addEventListener("change", function () {
+    settings.language = sLang.value; langSel.value = sLang.value; saveAll();
+    toast("Language saved. Full translation comes later.");
+  });
+  $("s-dark").addEventListener("click", function () {
+    settings.darkMode = !settings.darkMode; saveAll(); applyTheme();
+  });
+  $("s-voice").addEventListener("click", function () {
+    settings.voiceMessages = settings.voiceMessages === false ? true : false;
+    saveAll(); applyTheme();
+    toast(settings.voiceMessages ? "Voice messages on." : "Voice messages off. Mic button is disabled in chats.");
+  });
+  var snoozeChoice = "";
+  document.querySelectorAll("#s-snooze-chips .chip").forEach(function (c) {
+    c.addEventListener("click", function () {
+      document.querySelectorAll("#s-snooze-chips .chip").forEach(function (x) {
+        x.classList.remove("selected");
+      });
+      c.classList.add("selected"); snoozeChoice = c.dataset.value;
+    });
+  });
+  $("s-snooze").addEventListener("click", function () {
+    if (!snoozeChoice) { toast("Choose how long first."); return; }
+    state.snooze = snoozeChoice; saveAll();
+    $("snoozed-text").textContent = "Your profile is hidden for " + snoozeChoice +
+      ". Your matches and groups are safe. Come back any time.";
+    showScreen("screen-snoozed");
+  });
+  $("wake-btn").addEventListener("click", function () {
+    state.snooze = ""; saveAll(); enterApp(); toast("Welcome back.");
+  });
+  $("s-logout").addEventListener("click", function () { showScreen("screen-welcome"); });
+  $("s-delete").addEventListener("click", function () {
+    if (!confirm("Delete your account? This removes your profile from this device.")) { return; }
+    if (!confirm("Are you sure? This cannot be undone here.")) { return; }
+    profile = null;
+    state = { seen: {}, joined: {}, requested: {}, blocked: {},
+      matchMessages: {}, groupMessages: {}, snooze: "" };
+    saveAll(); applyAvatar(); showScreen("screen-welcome");
+    toast("Account deleted on this device.");
+  });
+
+  /* ---------- start ---------- */
+  applyTheme();
+  if (state.snooze) {
+    $("snoozed-text").textContent = "Your profile is hidden for " + state.snooze +
+      ". Your matches and groups are safe. Come back any time.";
+    showScreen("screen-snoozed");
+  }
+})();

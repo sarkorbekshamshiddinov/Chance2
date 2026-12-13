@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chance — Make a Connection</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="phone">
+
+  <!-- WELCOME -->
+  <section class="screen active" id="screen-welcome">
+    <div class="auth-layout">
+      <div class="auth-hero">
+        <div class="auth-logo"><svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><path d="M50 87 C39 78 12 59 12 37 C12 19 25 10 39 15 C45 17 49 22 50 28 C55 15 70 10 82 19 C99 33 86 58 50 87Z" stroke="#403832" stroke-width="5" stroke-linejoin="round"/><path d="M23 49 C31 35 42 35 50 49 C58 63 69 63 77 49 C69 35 58 35 50 49 C42 63 31 63 23 49Z" stroke="#C77E76" stroke-width="5" stroke-linecap="round"/></svg><span>chance<span class="logo-dot">.</span></span></div>
+        <div class="auth-hero-content">
+          <h1>Where connections become endless.</h1>
+          <p>Home is for people. Groups are for plans. Meet someone real, or find your people for football, coffee, music and more.</p>
+        </div>
+        <div class="auth-hero-footer">Where connections become endless.</div>
+      </div>
+      <div class="auth-form-section">
+        <h2>Welcome to Chance</h2>
+        <p class="auth-description">Your next chapter starts here.</p>
+        <div class="welcome-actions">
+          <button class="btn btn-primary" data-go="screen-signup">Get Started</button>
+          <button class="btn btn-ghost" data-go="screen-login">I Already Have an Account</button>
+        </div>
+        <p class="small-note center-note">18+ only · Your exact location is never shown · Block and report on every profile</p>
+        <p class="small-note center-note">Example version — profiles shown are examples until the real backend is connected.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- LOGIN -->
+  <section class="screen" id="screen-login">
+    <div class="auth-layout">
+      <div class="auth-hero compact">
+        <div class="auth-logo"><svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><path d="M50 87 C39 78 12 59 12 37 C12 19 25 10 39 15 C45 17 49 22 50 28 C55 15 70 10 82 19 C99 33 86 58 50 87Z" stroke="#403832" stroke-width="5" stroke-linejoin="round"/><path d="M23 49 C31 35 42 35 50 49 C58 63 69 63 77 49 C69 35 58 35 50 49 C42 63 31 63 23 49Z" stroke="#C77E76" stroke-width="5" stroke-linecap="round"/></svg><span>chance<span class="logo-dot">.</span></span></div>
+        <div class="auth-hero-content"><h1>Good to see you again.</h1><p>Log in to continue your conversations and groups.</p></div>
+        <div class="auth-hero-footer">Where connections become endless.</div>
+      </div>
+      <div class="auth-form-section">
+        <button class="back-top" data-go="screen-welcome">← Back to Welcome</button>
+        <h2>Welcome Back</h2>
+        <p class="auth-description">Log in to your Chance account.</p>
+        <label>Email Address<input type="email" id="login-email" autocomplete="email" placeholder="you@example.com"></label>
+        <label>Password<span class="password-wrap"><input type="password" id="login-password" autocomplete="current-password" placeholder="Enter your password"><button type="button" class="password-toggle" data-toggle-password="login-password" aria-label="Show password">Show</button></span></label>
+        <div class="remember-row">
+          <label class="remember-label"><input type="checkbox" id="remember-me" checked> Remember Me</label>
+          <button type="button" class="text-btn" data-go="screen-forgot">Forgot Password?</button>
+        </div>
+        <p class="error" id="login-error"></p>
+        <button class="btn btn-primary" id="login-btn">Login</button>
+        <p class="auth-switch">Don't have an account? <button type="button" class="text-btn" data-go="screen-signup">Sign Up</button></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- FORGOT PASSWORD -->
+  <section class="screen" id="screen-forgot">
+    <div class="auth-layout">
+      <div class="auth-hero compact">
+        <div class="auth-logo"><svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><path d="M50 87 C39 78 12 59 12 37 C12 19 25 10 39 15 C45 17 49 22 50 28 C55 15 70 10 82 19 C99 33 86 58 50 87Z" stroke="#403832" stroke-width="5" stroke-linejoin="round"/><path d="M23 49 C31 35 42 35 50 49 C58 63 69 63 77 49 C69 35 58 35 50 49 C42 63 31 63 23 49Z" stroke="#C77E76" stroke-width="5" stroke-linecap="round"/></svg><span>chance<span class="logo-dot">.</span></span></div>
+        <div class="auth-hero-content"><h1>It happens to everyone.</h1><p>Write your account email and we will send you a reset link.</p></div>
+        <div class="auth-hero-footer">Where connections become endless.</div>
+      </div>
+      <div class="auth-form-section">
+        <button class="back-top" data-go="screen-login">← Back to Login</button>
+        <h2>Reset Password</h2>
+        <p class="auth-description">Enter your account email. We will send a reset link.</p>
+        <label>Email Address<input type="email" id="reset-email" autocomplete="email" placeholder="you@example.com"></label>
+        <p class="error" id="reset-error"></p>
+        <p class="success-note" id="reset-success" hidden></p>
+        <button class="btn btn-primary" id="reset-btn">Send reset link</button>
+        <p class="auth-switch">Remembered it? <button type="button" class="text-btn" data-go="screen-login">Login</button></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SIGN UP -->
+  <section class="screen" id="screen-signup">
+    <div class="auth-layout">
+      <div class="auth-hero compact">
+        <div class="auth-logo"><svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><path d="M50 87 C39 78 12 59 12 37 C12 19 25 10 39 15 C45 17 49 22 50 28 C55 15 70 10 82 19 C99 33 86 58 50 87Z" stroke="#403832" stroke-width="5" stroke-linejoin="round"/><path d="M23 49 C31 35 42 35 50 49 C58 63 69 63 77 49 C69 35 58 35 50 49 C42 63 31 63 23 49Z" stroke="#C77E76" stroke-width="5" stroke-linecap="round"/></svg><span>chance<span class="logo-dot">.</span></span></div>
+        <div class="auth-hero-content"><h1>Every connection has a beginning.</h1><p>Create your account, then build your profile in a few honest steps. Nothing is chosen for you.</p></div>
+        <div class="auth-hero-footer">Where connections become endless.</div>
+      </div>
+      <div class="auth-form-section">
+        <button class="back-top" data-go="screen-welcome">← Back to Welcome</button>
+        <h2>Create Account</h2>
+        <p class="auth-description">Start with your name and email. Your profile comes next.</p>
+        <label>First Name<input type="text" id="signup-name" autocomplete="given-name" placeholder="Your first name" maxlength="40"></label>
+        <label>Email Address<input type="email" id="signup-email" autocomplete="email" placeholder="you@example.com"></label>
+        <label>Password<span class="password-wrap"><input type="password" id="signup-password" autocomplete="new-password" placeholder="Create a password"><button type="button" class="password-toggle" data-toggle-password="signup-password" aria-label="Show password">Show</button></span></label>
+        <p class="small-note">At least 8 characters, including uppercase, lowercase and a number.</p>
+        <label>Confirm Password<span class="password-wrap"><input type="password" id="signup-confirm" autocomplete="new-password" placeholder="Confirm your password"><button type="button" class="password-toggle" data-toggle-password="signup-confirm" aria-label="Show password">Show</button></span></label>
+        <p class="error" id="signup-error"></p>
+        <button class="btn btn-primary" id="signup-btn">Create Account</button>
+        <p class="auth-switch">Already have an account? <button type="button" class="text-btn" data-go="screen-login">Login</button></p>
+        <p class="small-note center-note">18+ only. Use your own photo later — never another person's face.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- CREATE PROFILE -->
+  <section class="screen" id="screen-profile">
+    <div class="auth-card wide">
+      <button class="back-top" data-go="screen-welcome">← Back to Welcome</button>
+      <div class="auth-logo"><svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><path d="M50 87 C39 78 12 59 12 37 C12 19 25 10 39 15 C45 17 49 22 50 28 C55 15 70 10 82 19 C99 33 86 58 50 87Z" stroke="#403832" stroke-width="5" stroke-linejoin="round"/><path d="M23 49 C31 35 42 35 50 49 C58 63 69 63 77 49 C69 35 58 35 50 49 C42 63 31 63 23 49Z" stroke="#C77E76" stroke-width="5" stroke-linecap="round"/></svg><span>chance<span class="logo-dot">.</span></span></div>
+      <h1>Let's build your profile.</h1>
+      <p class="small-note">Nothing is chosen for you. Pick only what is true — you can change it later in Settings.</p>
+      <div class="step-names"><span class="active">1 · Basic Info</span><span>2 · Your Photo</span><span>3 · About Me</span><span>4 · Interests</span><span>5 · Review</span></div>
+      <div class="progress-track"><div class="progress-fill" id="profile-progress"></div></div>
+      <div class="field-label section-step">1 · Basic Info</div>
+
+      <label>Language
+        <select id="p-language"><option value="">Select language</option></select>
+      </label>
+      <label>Your name<input type="text" id="p-name" placeholder="First name" maxlength="40"></label>
+      <label>Age<input type="number" id="p-age" min="18" max="100" placeholder="Your age (18+)"></label>
+
+      <div class="field-label">You are</div>
+      <div class="chip-row" id="p-gender">
+        <button class="chip" data-value="Man">Man</button>
+        <button class="chip" data-value="Woman">Woman</button>
+        <button class="chip" data-value="Other">Other</button>
+      </div>
+
+      <label>Where do you live?
+        <input type="text" id="p-location" placeholder="Search any city or town" autocomplete="off">
+      </label>
+      <p class="small-note">Your exact location is never shown. Other people see only your area and a rounded distance.</p>
+
+      <div class="field-label section-step">2 · Your Photo</div>
+      <div class="photo-card">
+        <div class="photo-preview" id="p-photo-preview">?</div>
+        <label class="btn btn-secondary photo-btn">📷 Choose a photo
+          <input type="file" id="p-photo" accept="image/jpeg,image/png,image/webp" hidden>
+        </label>
+        <button class="link-btn" id="p-initials">Use my initials instead</button>
+        <p class="photo-caption" id="p-photo-caption">No photo yet</p><p class="small-note" id="p-photo-note">Use a clear photo of yourself, facing the camera — never another person's face. JPEG, PNG or WebP, max 5 MB.</p>
+      </div>
+
+      <div class="field-label section-step">3 · About Me</div>
+      <label>About me<textarea id="p-bio" rows="3" maxlength="500" placeholder="A few honest words about you…"></textarea></label>
+      <div class="field-label section-step">4 · Hobbies &amp; interests <span class="small-note">(choose at least 1)</span></div>
+      <div id="p-interests"></div>
+
+      <label>Studies or work<input type="text" id="p-studies" placeholder="I study… / I work as…" maxlength="80"></label>
+
+      <div class="field-label">Who are you looking for? <span class="small-note">(choose one or more)</span></div>
+      <div class="chip-row" id="p-looking-people"></div>
+      <p class="small-note">Your Home feed will only show the people you choose here.</p>
+
+      <div class="field-label">What I'm looking for</div>
+      <div class="chip-row" id="p-looking"></div>
+
+      <div class="field-label section-step">5 · Review</div>
+      <div class="review-box" id="profile-review">Your profile preview will appear here as you fill it in.</div>
+      <p class="error" id="profile-error"></p>
+      <button class="btn btn-primary" id="profile-save">Complete Profile</button>
+    </div>
+  </section>
+
+  <!-- APP SHELL -->
+  <section class="screen" id="screen-app">
+    <header class="app-header">
+      <div class="logo small">Chance</div>
+      <button class="avatar-btn" id="avatar-btn" aria-label="Open settings" title="Settings">?</button>
+    </header>
+
+    <main class="app-main">
+      <!-- HOME -->
+      <div class="page active" id="page-home">
+        <h2>Home</h2>
+        <div id="home-card"></div>
+      </div>
+
+      <!-- GROUPS -->
+      <div class="page" id="page-groups">
+        <h2>Groups</h2>
+        <div id="groups-list"></div>
+      </div>
+
+      <!-- MATCHES -->
+      <div class="page" id="page-matches">
+        <h2>Matches</h2>
+        <div id="matches-list"></div>
+      </div>
+
+      <!-- SETTINGS -->
+      <div class="page" id="page-settings">
+        <h2>Settings</h2>
+        <div class="card">
+          <div class="settings-profile">
+            <div class="photo-preview small-preview" id="s-avatar">?</div>
+            <div>
+              <div class="settings-name" id="s-name">Your profile</div>
+              <div class="small-note" id="s-summary"></div>
+            </div>
+          </div>
+          <button class="btn btn-secondary" id="s-edit">Edit my profile</button>
+        </div>
+
+        <div class="card">
+          <h3>Who are you looking for?</h3>
+          <p class="small-note">Choose one or more. Your Home feed updates right away and only shows these people.</p>
+          <div class="chip-row" id="s-looking-people"></div>
+        </div>
+
+        <div class="card">
+          <label>Language
+            <select id="s-language"></select>
+          </label>
+          <div class="switch-row">
+            <span>Dark mode</span>
+            <button class="switch" id="s-dark" aria-label="Toggle dark mode"><span></span></button>
+          </div>
+          <div class="switch-row">
+            <span>Voice messages</span>
+            <button class="switch" id="s-voice" aria-label="Toggle voice messages"><span></span></button>
+          </div>
+          <p class="small-note">Tap the mic in a chat to record. Max 2 minutes.</p>
+        </div>
+
+        <div class="card">
+          <h3>Taking a break?</h3>
+          <p class="small-note">Snooze hides your profile for a while. Your matches and groups stay safe.</p>
+          <div class="chip-row" id="s-snooze-chips">
+            <button class="chip" data-value="3 days">3 days</button>
+            <button class="chip" data-value="1 week">1 week</button>
+            <button class="chip" data-value="2 weeks">2 weeks</button>
+            <button class="chip" data-value="1 month">1 month</button>
+          </div>
+          <button class="btn btn-secondary" id="s-snooze">Snooze my account</button>
+        </div>
+
+        <div class="card">
+          <button class="btn btn-ghost" id="s-logout">Log out</button>
+          <button class="btn btn-danger" id="s-delete">Delete my account</button>
+        </div>
+      </div>
+
+      <!-- CHAT (match or group) -->
+      <div class="page" id="page-chat">
+        <div class="chat-header">
+          <button class="back-btn" id="chat-back">←</button>
+          <div class="chat-avatar" id="chat-avatar">?</div>
+          <div>
+            <div class="chat-title" id="chat-title">Chat</div>
+            <div class="small-note" id="chat-subtitle"></div>
+          </div>
+        </div>
+        <div class="chat-messages" id="chat-messages"></div>
+        <div class="recording-bar" id="recording-bar" hidden>
+          <span class="rec-dot"></span>
+          <span id="rec-timer">0:00</span>
+          <span class="rec-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="rec-note" id="rec-note">Recording…</span>
+          <button class="rec-btn ghost" id="rec-cancel">Cancel</button>
+          <button class="rec-btn send" id="rec-send">Send voice</button>
+        </div>
+        <div class="chat-input-row">
+          <button class="mic-btn" id="chat-mic" aria-label="Record a voice message" title="Voice message">🎙</button>
+          <input type="text" id="chat-input" placeholder="Write a message…">
+          <button class="btn btn-primary btn-send" id="chat-send">Send</button>
+        </div>
+      </div>
+    </main>
+
+    <nav class="bottom-nav" id="bottom-nav">
+      <button class="nav-btn active" data-page="page-home"><span class="nav-icon">♡</span>Home</button>
+      <button class="nav-btn" data-page="page-groups"><span class="nav-icon">◎</span>Groups</button>
+      <button class="nav-btn" data-page="page-matches"><span class="nav-icon">✉</span>Matches</button>
+    </nav>
+  </section>
+
+  <!-- SNOOZED -->
+  <section class="screen" id="screen-snoozed">
+    <div class="auth-card center">
+      <div class="logo">Chance</div>
+      <h1>Your account is snoozed</h1>
+      <p id="snoozed-text">Your profile is hidden. Your matches and groups are safe.</p>
+      <button class="btn btn-primary" id="wake-btn">Wake up now</button>
+    </div>
+  </section>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
