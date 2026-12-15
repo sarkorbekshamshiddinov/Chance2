@@ -132,8 +132,27 @@
     touchStartX = e.changedTouches[0].clientX;
     touchStartY = e.changedTouches[0].clientY;
   }, { passive: true });
+  function currentSubEl() { return $(currentSub[currentPage]); }
+  document.addEventListener("touchmove", function (e) {
+    if (touchStartX === null) { return; }
+    var dx = e.changedTouches[0].clientX - touchStartX;
+    var dy = e.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy)) { return; }
+    var el = currentSubEl();
+    var progress = Math.min(Math.abs(dx) / 220, 1);
+    el.classList.add("page-dragging");
+    el.classList.remove("page-settling");
+    el.style.transform = "translateX(" + dx * 0.45 + "px) scale(" + (1 - progress * 0.05) + ")";
+    el.style.filter = "blur(" + progress * 7 + "px)";
+    el.style.opacity = String(1 - progress * 0.45);
+  }, { passive: true });
   document.addEventListener("touchend", function (e) {
     if (touchStartX === null) { return; }
+    var dragEl = currentSubEl();
+    dragEl.classList.remove("page-dragging");
+    dragEl.classList.add("page-settling");
+    dragEl.style.transform = ""; dragEl.style.filter = ""; dragEl.style.opacity = "";
+    setTimeout(function () { dragEl.classList.remove("page-settling"); }, 380);
     var dx = e.changedTouches[0].clientX - touchStartX;
     var dy = e.changedTouches[0].clientY - touchStartY;
     touchStartX = null; touchStartY = null;

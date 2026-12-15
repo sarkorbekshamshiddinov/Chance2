@@ -221,3 +221,15 @@ body.dark-mode .sub-panel{background:#3A2521}
 @keyframes bookPrev{from{opacity:0;transform:perspective(900px) rotateY(-14deg) translateX(-26px);transform-origin:right center}to{opacity:1;transform:none}}
 .book-next{animation:bookNext .38s ease both}
 .book-prev{animation:bookPrev .38s ease both}
+.app-header{padding:8px 16px}
+.app-logo{font-size:19px;gap:7px}
+.app-logo svg{width:30px;height:30px}
+.avatar-btn{width:38px;height:38px;font-size:16px;border-width:2px}
+.sub-panel{margin:7px 14px 2px;padding:4px}
+.sub-btn{padding:7px 10px;font-size:13px}
+@keyframes bookNext{from{opacity:0;filter:blur(14px);transform:perspective(900px) rotateY(10deg) translateX(44px) scale(.97);transform-origin:left center}60%{opacity:.85;filter:blur(4px)}to{opacity:1;filter:blur(0);transform:none}}
+@keyframes bookPrev{from{opacity:0;filter:blur(14px);transform:perspective(900px) rotateY(-10deg) translateX(-44px) scale(.97);transform-origin:right center}60%{opacity:.85;filter:blur(4px)}to{opacity:1;filter:blur(0);transform:none}}
+.book-next{animation:bookNext .55s ease both}
+.book-prev{animation:bookPrev .55s ease both}
+.page-dragging{transition:none!important;will-change:transform,filter,opacity}
+.page-settling{transition:transform .35s ease,filter .35s ease,opacity .35s ease}
