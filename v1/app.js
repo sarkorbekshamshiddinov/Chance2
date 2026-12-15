@@ -23,8 +23,9 @@
   var settings = store.get("chanceV1Settings", { darkMode: false, language: "", voiceMessages: true });
   var state = store.get("chanceV1State", {
     seen: {}, joined: {}, requested: {}, blocked: {},
-    matchMessages: {}, groupMessages: {}, snooze: ""
+    matchMessages: {}, groupMessages: {}, snooze: "", myGroups: []
   });
+  if (!state.myGroups) { state.myGroups = []; }
   var draft = { gender: "", interests: [], lookingFor: "", lookingForPeople: [], photo: "", useInitials: false };
   var chatContext = null; // {type:"match"|"group", id, title, subtitle, color, backPage}
 
@@ -352,7 +353,50 @@
   }
 
   /* ---------- Groups ---------- */
-  function groupJoined(g) { return g.joined || !!state.joined[g.id]; }
+  var selectedDateOffset = null; // null = all dates
+  function allGroups() { return state.myGroups.concat(D.groups); }
+  function groupJoined(g) { return g.joined || g.admin || !!state.joined[g.id]; }
+  function dateForOffset(offset) {
+    var d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() + offset); return d;
+  }
+  function offsetForDateStr(str) {
+    if (!str) { return 0; }
+    var parts = str.split("-").map(Number);
+    var d = new Date(parts[0], parts[1] - 1, parts[2]);
+    var today = new Date(); today.setHours(0,0,0,0);
+    return Math.round((d - today) / 86400000);
+  }
+  function dateLabel(offset) {
+    if (offset === 0) { return "Today"; }
+    if (offset === 1) { return "Tomorrow"; }
+    return dateForOffset(offset).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  }
+  function durationLabel(days) {
+    if (!days) { return "No end date"; }
+    if (days === 1) { return "For 1 day"; }
+    if (days === 7) { return "For 1 week"; }
+    if (days === 30) { return "For 1 month"; }
+    return "For " + days + " days";
+  }
+  function renderDatePanel() {
+    var html = '<button class="date-chip' + (selectedDateOffset === null ? " selected" : "") +
+      '" data-date-offset="all"><span>All</span><strong>Dates</strong></button>';
+    for (var i = 0; i < 14; i++) {
+      var d = dateForOffset(i);
+      html += '<button class="date-chip' + (selectedDateOffset === i ? " selected" : "") +
+        '" data-date-offset="' + i + '"><span>' +
+        (i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.toLocaleDateString(undefined, { weekday: "short" })) +
+        "</span><strong>" + d.getDate() + "</strong><span>" +
+        d.toLocaleDateString(undefined, { month: "short" }) + "</span></button>";
+    }
+    $("date-panel").innerHTML = html;
+    document.querySelectorAll("[data-date-offset]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        selectedDateOffset = b.dataset.dateOffset === "all" ? null : Number(b.dataset.dateOffset);
+        renderGroups();
+      });
+    });
+  }
   function groupCard(g) {
     var joined = groupJoined(g);
     var requested = !!state.requested[g.id];
@@ -363,35 +407,44 @@
         : g.visibility === "private"
           ? '<button class="mini-btn request" data-join-group="' + g.id + '">Request</button>'
           : '<button class="mini-btn" data-join-group="' + g.id + '">Join</button>';
+    var when = dateLabel(g.dateOffset || 0) + (g.time ? " · " + g.time : "") +
+      " · " + durationLabel(g.durationDays);
     return '<div class="group-card"><div class="group-avatar">' + esc(initial(g.name)) + "</div>" +
       '<div class="row-main"><div class="row-title">' + esc(g.name) +
-      ' <span class="pill">' + (g.visibility === "private" ? "Private" : "Public") + "</span>" +
+      ' <span class="pill">' + (g.visibility === "private" ? "Private" : "Open") + "</span>" +
+      (g.admin ? ' <span class="pill admin-pill">You are admin</span>' : "") +
       (joined && g.unread ? ' <span class="badge">' + g.unread + "</span>" : "") + "</div>" +
-      '<div class="row-sub">' + esc(g.purpose) + "<br>" + esc(g.area) + " · " + esc(g.distance) +
+      '<div class="row-sub">' + esc(g.purpose) + "<br>" + esc(when) + "<br>" +
+      esc(g.area || "Warsaw area") + (g.distance ? " · " + esc(g.distance) : "") +
       " · " + g.members + " members</div></div>" + btn + "</div>";
   }
   function renderGroups() {
-    var myInterests = profile ? profile.interests : [];
-    var mine = D.groups.filter(groupJoined);
-    var forYou = D.groups.filter(function (g) {
-      return !groupJoined(g) && g.interests.some(function (i) { return myInterests.indexOf(i) >= 0; });
+    renderDatePanel();
+    var groups = allGroups().filter(function (g) {
+      return selectedDateOffset === null || (g.dateOffset || 0) === selectedDateOffset;
     });
-    var other = D.groups.filter(function (g) {
+    var myInterests = profile ? profile.interests : [];
+    var mine = groups.filter(groupJoined);
+    var forYou = groups.filter(function (g) {
+      return !groupJoined(g) && (g.interests || []).some(function (i) { return myInterests.indexOf(i) >= 0; });
+    });
+    var other = groups.filter(function (g) {
       return !groupJoined(g) && forYou.indexOf(g) < 0;
     });
-    var html = '<div class="section-title">My groups</div>';
+    var dayText = selectedDateOffset === null ? "" : " · " + dateLabel(selectedDateOffset);
+    var html = '<div class="section-title">My groups' + dayText + "</div>";
     html += mine.length ? mine.map(groupCard).join("")
-      : '<div class="card empty">No groups yet. Join one below.</div>';
+      : '<div class="card empty">No groups for this date. Choose another date or create one.</div>';
     html += '<div class="section-title">For your interests</div>';
     html += forYou.length ? forYou.map(groupCard).join("")
-      : '<div class="card empty">Groups for your interests will appear here.</div>';
+      : '<div class="card empty">No interest groups for this date.</div>';
     html += '<div class="section-title">Other groups</div>';
     html += other.length ? other.map(groupCard).join("")
-      : '<div class="card empty">No other groups right now.</div>';
+      : '<div class="card empty">No other groups for this date.</div>';
     $("groups-list").innerHTML = html;
     document.querySelectorAll("[data-join-group]").forEach(function (b) {
       b.addEventListener("click", function () {
-        var g = D.groups.find(function (x) { return x.id === b.dataset.joinGroup; });
+        var g = allGroups().find(function (x) { return x.id === b.dataset.joinGroup; });
         if (g.visibility === "private") {
           state.requested[g.id] = true; toast("Request sent to the group admin.");
         } else {
@@ -402,12 +455,58 @@
     });
     document.querySelectorAll("[data-open-group]").forEach(function (b) {
       b.addEventListener("click", function () {
-        var g = D.groups.find(function (x) { return x.id === b.dataset.openGroup; });
+        var g = allGroups().find(function (x) { return x.id === b.dataset.openGroup; });
         openChat({ type: "group", id: g.id, title: g.name,
-          subtitle: g.members + " members · " + g.area, color: "#A8B8A0", backPage: "page-groups" });
+          subtitle: g.members + " members · " + dateLabel(g.dateOffset || 0) + (g.time ? " " + g.time : ""),
+          color: "#A8B8A0", backPage: "page-groups" });
       });
     });
   }
+  /* Create group: admin chooses name, private/open, date and duration. */
+  var cgVisibility = "", cgDuration = null;
+  function cgChips(id, set) {
+    document.querySelectorAll("#" + id + " .chip").forEach(function (b) {
+      b.addEventListener("click", function () {
+        document.querySelectorAll("#" + id + " .chip").forEach(function (x) { x.classList.remove("selected"); });
+        b.classList.add("selected"); set(b.dataset.value);
+      });
+    });
+  }
+  cgChips("cg-visibility", function (v) { cgVisibility = v; });
+  cgChips("cg-duration", function (v) { cgDuration = Number(v); });
+  $("create-group-btn").addEventListener("click", function () {
+    var form = $("create-group-form");
+    form.hidden = !form.hidden;
+    if (!form.hidden && !$("cg-date").value) {
+      $("cg-date").value = dateForOffset(0).toISOString().slice(0, 10);
+    }
+  });
+  $("cg-cancel").addEventListener("click", function () { $("create-group-form").hidden = true; });
+  $("cg-save").addEventListener("click", function () {
+    var name = $("cg-name").value.trim();
+    var purpose = $("cg-purpose").value.trim();
+    var err = $("cg-error");
+    if (!name) { err.textContent = "Please write a group name."; return; }
+    if (!cgVisibility) { err.textContent = "Please choose Private or Open."; return; }
+    if (!$("cg-date").value) { err.textContent = "Please choose the event date."; return; }
+    if (cgDuration === null) { err.textContent = "Please choose how long the group is for."; return; }
+    err.textContent = "";
+    var g = {
+      id: "g-mine-" + Date.now(), name: name,
+      purpose: purpose || "Group plan", area: profile && profile.location ? profile.location : "Warsaw area",
+      distance: "", members: 1, visibility: cgVisibility, interests: [],
+      joined: true, admin: true, unread: 0,
+      dateOffset: offsetForDateStr($("cg-date").value),
+      time: $("cg-time").value || "", durationDays: cgDuration
+    };
+    state.myGroups.unshift(g);
+    selectedDateOffset = g.dateOffset;
+    saveAll();
+    $("create-group-form").hidden = true;
+    $("cg-name").value = ""; $("cg-purpose").value = "";
+    toast("Group created. You are the admin.");
+    renderGroups();
+  });
 
   /* ---------- Matches + chat ---------- */
   function matchMessages(m) {
@@ -732,7 +831,7 @@
     if (!confirm("Are you sure? This cannot be undone here.")) { return; }
     profile = null;
     state = { seen: {}, joined: {}, requested: {}, blocked: {},
-      matchMessages: {}, groupMessages: {}, snooze: "" };
+      matchMessages: {}, groupMessages: {}, snooze: "", myGroups: [] };
     saveAll(); applyAvatar(); showScreen("screen-welcome");
     toast("Account deleted on this device.");
   });

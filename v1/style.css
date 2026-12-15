@@ -199,3 +199,14 @@ body.dark-mode .review-box{background:#332620}
 .app-logo{font-size:24px}
 .app-logo svg{width:38px;height:38px}
 .center-logo{justify-content:center}
+.page-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.date-panel{display:flex;gap:10px;overflow-x:auto;padding:6px 2px 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.date-panel::-webkit-scrollbar{display:none}
+.date-chip{flex:0 0 auto;min-width:64px;border:1px solid var(--border,#E8D8CE);background:var(--card,#FFF9F2);color:var(--brown);border-radius:18px;padding:10px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;cursor:pointer}
+.date-chip strong{font-size:20px;line-height:1}
+.date-chip.selected{background:var(--terracotta);color:#FFF9F2;border-color:var(--terracotta)}
+.create-group{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+.create-group[hidden]{display:none}
+.create-group input{width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid var(--border,#E8D8CE);border-radius:14px;background:var(--card,#FFF9F2);color:var(--brown);font-size:16px}
+.chip-row{display:flex;flex-wrap:wrap;gap:8px}
+.admin-pill{background:var(--peach)}

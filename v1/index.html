@@ -175,7 +175,37 @@
 
       <!-- GROUPS -->
       <div class="page" id="page-groups">
-        <h2>Groups</h2>
+        <div class="page-head"><h2>Groups</h2><button class="mini-btn" id="create-group-btn">+ New group</button></div>
+        <div class="date-panel" id="date-panel" aria-label="Choose a date"></div>
+        <div class="card create-group" id="create-group-form" hidden>
+          <h3>Create a group</h3>
+          <p class="small-note">You will be the admin of this group.</p>
+          <label class="field-label" for="cg-name">Group name</label>
+          <input id="cg-name" type="text" placeholder="e.g. Friday football" maxlength="60">
+          <label class="field-label" for="cg-purpose">What is it for?</label>
+          <input id="cg-purpose" type="text" placeholder="e.g. Casual game, all levels" maxlength="90">
+          <div class="field-label">Private or open?</div>
+          <div class="chip-row" id="cg-visibility">
+            <button type="button" class="chip" data-value="public">Open</button>
+            <button type="button" class="chip" data-value="private">Private</button>
+          </div>
+          <p class="small-note">Open: anyone can join. Private: people send a request, you approve.</p>
+          <label class="field-label" for="cg-date">Event date</label>
+          <input id="cg-date" type="date">
+          <label class="field-label" for="cg-time">Time</label>
+          <input id="cg-time" type="time">
+          <div class="field-label">How long is the group for?</div>
+          <div class="chip-row" id="cg-duration">
+            <button type="button" class="chip" data-value="1">1 day</button>
+            <button type="button" class="chip" data-value="3">3 days</button>
+            <button type="button" class="chip" data-value="7">1 week</button>
+            <button type="button" class="chip" data-value="30">1 month</button>
+            <button type="button" class="chip" data-value="0">No end</button>
+          </div>
+          <p class="error" id="cg-error"></p>
+          <button class="btn btn-primary" id="cg-save">Create group</button>
+          <button class="btn btn-ghost" id="cg-cancel">Cancel</button>
+        </div>
         <div id="groups-list"></div>
       </div>
 
