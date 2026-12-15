@@ -166,17 +166,33 @@
       <button class="avatar-btn" id="avatar-btn" aria-label="Open settings" title="Settings">?</button>
     </header>
 
+    <nav class="sub-panel" id="sub-panel" aria-label="Section pages"></nav>
     <main class="app-main">
       <!-- HOME -->
       <div class="page active" id="page-home">
-        <h2>Home</h2>
-        <div id="home-card"></div>
+        <div class="sub-page" id="home-swipe">
+          <h2>Home</h2>
+          <div id="home-card"></div>
+        </div>
+        <div class="sub-page" id="home-discover" hidden>
+          <h2>Discover</h2>
+          <p class="small-note">People for you, in a list. Only the people you chose in Settings.</p>
+          <div id="discover-list"></div>
+        </div>
       </div>
 
       <!-- GROUPS -->
       <div class="page" id="page-groups">
         <div class="page-head"><h2>Groups</h2><button class="mini-btn" id="create-group-btn">+ New group</button></div>
-        <div class="date-panel" id="date-panel" aria-label="Choose a date"></div>
+        <div class="sub-page" id="groups-explore">
+          <input id="group-search" class="search-input" type="search" placeholder="Search groups…">
+          <div class="date-panel" id="date-panel" aria-label="Choose a date"></div>
+          <div id="groups-list"></div>
+        </div>
+        <div class="sub-page" id="groups-mine" hidden>
+          <div class="date-panel" id="date-panel-mine" aria-label="Choose a date"></div>
+          <div id="my-groups-list"></div>
+        </div>
         <div class="card create-group" id="create-group-form" hidden>
           <h3>Create a group</h3>
           <p class="small-note">You will be the admin of this group.</p>
@@ -206,13 +222,19 @@
           <button class="btn btn-primary" id="cg-save">Create group</button>
           <button class="btn btn-ghost" id="cg-cancel">Cancel</button>
         </div>
-        <div id="groups-list"></div>
       </div>
 
       <!-- MATCHES -->
       <div class="page" id="page-matches">
-        <h2>Matches</h2>
-        <div id="matches-list"></div>
+        <div class="sub-page" id="matches-main">
+          <h2>Matches</h2>
+          <div id="matches-list"></div>
+        </div>
+        <div class="sub-page" id="matches-archive" hidden>
+          <h2>Archive</h2>
+          <p class="small-note">Archived chats are hidden from Matches. You can bring them back any time.</p>
+          <div id="archive-list"></div>
+        </div>
       </div>
 
       <!-- SETTINGS -->

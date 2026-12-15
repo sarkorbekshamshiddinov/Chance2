@@ -210,3 +210,14 @@ body.dark-mode .review-box{background:#332620}
 .create-group input{width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid var(--border,#E8D8CE);border-radius:14px;background:var(--card,#FFF9F2);color:var(--brown);font-size:16px}
 .chip-row{display:flex;flex-wrap:wrap;gap:8px}
 .admin-pill{background:var(--peach)}
+.sub-panel{display:flex;gap:6px;margin:10px 16px 4px;padding:5px;background:var(--peach);border-radius:999px}
+body.dark-mode .sub-panel{background:#3A2521}
+.sub-btn{flex:1;border:none;background:transparent;color:var(--brown);font-size:14px;font-weight:700;padding:9px 10px;border-radius:999px;cursor:pointer}
+.sub-btn.active{background:var(--card,#FFF9F2);box-shadow:0 2px 8px rgba(64,56,50,.14)}
+.sub-page[hidden]{display:none}
+.search-input{width:100%;box-sizing:border-box;padding:13px 16px;border:1px solid var(--border,#E8D8CE);border-radius:999px;background:var(--card,#FFF9F2);color:var(--brown);font-size:16px;margin-bottom:10px}
+.archive-btn{font-size:12px;font-weight:700;color:var(--terracotta);padding:6px 4px}
+@keyframes bookNext{from{opacity:0;transform:perspective(900px) rotateY(14deg) translateX(26px);transform-origin:left center}to{opacity:1;transform:none}}
+@keyframes bookPrev{from{opacity:0;transform:perspective(900px) rotateY(-14deg) translateX(-26px);transform-origin:right center}to{opacity:1;transform:none}}
+.book-next{animation:bookNext .38s ease both}
+.book-prev{animation:bookPrev .38s ease both}

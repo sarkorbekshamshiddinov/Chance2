@@ -23,9 +23,10 @@
   var settings = store.get("chanceV1Settings", { darkMode: false, language: "", voiceMessages: true });
   var state = store.get("chanceV1State", {
     seen: {}, joined: {}, requested: {}, blocked: {},
-    matchMessages: {}, groupMessages: {}, snooze: "", myGroups: []
+    matchMessages: {}, groupMessages: {}, snooze: "", myGroups: [], archived: {}
   });
   if (!state.myGroups) { state.myGroups = []; }
+  if (!state.archived) { state.archived = {}; }
   var draft = { gender: "", interests: [], lookingFor: "", lookingForPeople: [], photo: "", useInitials: false };
   var chatContext = null; // {type:"match"|"group", id, title, subtitle, color, backPage}
 
@@ -50,7 +51,47 @@
       b.classList.toggle("active", b.dataset.page === id);
     });
     $("bottom-nav").style.display = id === "page-chat" ? "none" : "flex";
+    renderSubPanel(id);
     window.scrollTo(0, 0);
+  }
+
+  /* ---------- Upper panel: each main section has 2 pages, book-style ---------- */
+  var subTabs = {
+    "page-home": [{ id: "home-swipe", label: "Swipe" }, { id: "home-discover", label: "Discover" }],
+    "page-groups": [{ id: "groups-explore", label: "Explore" }, { id: "groups-mine", label: "My groups" }],
+    "page-matches": [{ id: "matches-main", label: "Chats" }, { id: "matches-archive", label: "Archive" }]
+  };
+  var currentPage = "page-home";
+  var currentSub = { "page-home": "home-swipe", "page-groups": "groups-explore", "page-matches": "matches-main" };
+  function renderSubPanel(pageId) {
+    currentPage = pageId;
+    var panel = $("sub-panel");
+    var tabs = subTabs[pageId];
+    if (!tabs) { panel.style.display = "none"; return; }
+    panel.style.display = "flex";
+    panel.innerHTML = tabs.map(function (t) {
+      return '<button class="sub-btn' + (currentSub[pageId] === t.id ? " active" : "") +
+        '" data-sub="' + t.id + '">' + t.label + "</button>";
+    }).join("");
+    panel.querySelectorAll("[data-sub]").forEach(function (b) {
+      b.addEventListener("click", function () { switchSub(pageId, b.dataset.sub); });
+    });
+    tabs.forEach(function (t) { $(t.id).hidden = currentSub[pageId] !== t.id; });
+  }
+  function switchSub(pageId, subId) {
+    var tabs = subTabs[pageId];
+    var from = tabs.findIndex(function (t) { return t.id === currentSub[pageId]; });
+    var to = tabs.findIndex(function (t) { return t.id === subId; });
+    if (from === to) { return; }
+    currentSub[pageId] = subId;
+    renderSubPanel(pageId);
+    var el = $(subId);
+    el.classList.remove("book-next", "book-prev");
+    void el.offsetWidth; // restart animation, page opens like a book
+    el.classList.add(to > from ? "book-next" : "book-prev");
+    if (subId === "home-discover") { renderDiscover(); }
+    if (subId === "groups-explore" || subId === "groups-mine") { renderGroups(); }
+    if (subId === "matches-main" || subId === "matches-archive") { renderMatches(); }
   }
   function initial(name) { return (name || "?").trim().charAt(0).toUpperCase() || "?"; }
   function applyTheme() {
@@ -352,6 +393,32 @@
     });
   }
 
+
+  function renderDiscover() {
+    var list = feedProfiles().filter(function (p) { return !state.blocked[p.id]; });
+    var box = $("discover-list");
+    if (!lookingForPeople().length) {
+      box.innerHTML = '<div class="card empty">Choose who you are looking for in Settings first.</div>';
+      return;
+    }
+    box.innerHTML = list.length ? list.map(function (p) {
+      return '<div class="group-card"><div class="group-avatar" style="background:' + esc(p.color) + '">' +
+        esc(initial(p.name)) + '</div><div class="row-main"><div class="row-title">' +
+        esc(p.name) + ", " + p.age + '</div><div class="row-sub">' + esc(p.area) + " · " + esc(p.distance) +
+        "<br>" + esc(p.interests.join(" · ")) + "<br>" + esc(p.promptA) + "</div></div>" +
+        '<button class="mini-btn" data-discover-like="' + p.id + '">♡ Like</button></div>';
+    }).join("") : '<div class="card empty">No people to discover right now.</div>';
+    box.querySelectorAll("[data-discover-like]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var prof = D.profiles.find(function (x) { return x.id === b.dataset.discoverLike; });
+        state.seen[prof.id] = "like"; saveAll();
+        var isMatch = D.matches.some(function (m) { return m.profileId === prof.id; });
+        toast(isMatch ? "It's a match with " + prof.name + " — see Matches." : "Liked " + prof.name + ".");
+        renderHome(); renderMatches();
+      });
+    });
+  }
+
   /* ---------- Groups ---------- */
   var selectedDateOffset = null; // null = all dates
   function allGroups() { return state.myGroups.concat(D.groups); }
@@ -390,6 +457,7 @@
         d.toLocaleDateString(undefined, { month: "short" }) + "</span></button>";
     }
     $("date-panel").innerHTML = html;
+    $("date-panel-mine").innerHTML = html;
     document.querySelectorAll("[data-date-offset]").forEach(function (b) {
       b.addEventListener("click", function () {
         selectedDateOffset = b.dataset.dateOffset === "all" ? null : Number(b.dataset.dateOffset);
@@ -420,28 +488,30 @@
   }
   function renderGroups() {
     renderDatePanel();
+    var query = ($("group-search").value || "").trim().toLowerCase();
     var groups = allGroups().filter(function (g) {
       return selectedDateOffset === null || (g.dateOffset || 0) === selectedDateOffset;
     });
     var myInterests = profile ? profile.interests : [];
     var mine = groups.filter(groupJoined);
-    var forYou = groups.filter(function (g) {
-      return !groupJoined(g) && (g.interests || []).some(function (i) { return myInterests.indexOf(i) >= 0; });
+    var explore = groups.filter(function (g) { return !groupJoined(g); }).filter(function (g) {
+      return !query || (g.name + " " + g.purpose + " " + (g.interests || []).join(" ")).toLowerCase().indexOf(query) >= 0;
     });
-    var other = groups.filter(function (g) {
-      return !groupJoined(g) && forYou.indexOf(g) < 0;
+    var forYou = explore.filter(function (g) {
+      return (g.interests || []).some(function (i) { return myInterests.indexOf(i) >= 0; });
     });
+    var other = explore.filter(function (g) { return forYou.indexOf(g) < 0; });
     var dayText = selectedDateOffset === null ? "" : " · " + dateLabel(selectedDateOffset);
-    var html = '<div class="section-title">My groups' + dayText + "</div>";
-    html += mine.length ? mine.map(groupCard).join("")
-      : '<div class="card empty">No groups for this date. Choose another date or create one.</div>';
-    html += '<div class="section-title">For your interests</div>';
+    var html = '<div class="section-title">For your interests' + dayText + "</div>";
     html += forYou.length ? forYou.map(groupCard).join("")
       : '<div class="card empty">No interest groups for this date.</div>';
     html += '<div class="section-title">Other groups</div>';
     html += other.length ? other.map(groupCard).join("")
       : '<div class="card empty">No other groups for this date.</div>';
     $("groups-list").innerHTML = html;
+    $("my-groups-list").innerHTML = '<div class="section-title">My groups' + dayText + "</div>" +
+      (mine.length ? mine.map(groupCard).join("")
+        : '<div class="card empty">No joined groups for this date. Explore groups and join one.</div>');
     document.querySelectorAll("[data-join-group]").forEach(function (b) {
       b.addEventListener("click", function () {
         var g = allGroups().find(function (x) { return x.id === b.dataset.joinGroup; });
@@ -462,6 +532,7 @@
       });
     });
   }
+  $("group-search").addEventListener("input", renderGroups);
   /* Create group: admin chooses name, private/open, date and duration. */
   var cgVisibility = "", cgDuration = null;
   function cgChips(id, set) {
@@ -505,6 +576,8 @@
     $("create-group-form").hidden = true;
     $("cg-name").value = ""; $("cg-purpose").value = "";
     toast("Group created. You are the admin.");
+    currentSub["page-groups"] = "groups-mine";
+    renderSubPanel("page-groups");
     renderGroups();
   });
 
@@ -518,7 +591,24 @@
       box.innerHTML = '<div class="card empty">No matches yet. Like someone on Home.</div>';
       return;
     }
-    box.innerHTML = D.matches.map(function (m) {
+    var activeMatches = D.matches.filter(function (m) { return !state.archived[m.id]; });
+    var archivedMatches = D.matches.filter(function (m) { return state.archived[m.id]; });
+    $("archive-list").innerHTML = archivedMatches.length ? archivedMatches.map(function (m) {
+      return '<div class="group-card"><div class="group-avatar" style="background:' + esc(m.color) + '">' +
+        esc(initial(m.name)) + '</div><div class="row-main"><div class="row-title">' + esc(m.name) +
+        '</div><div class="row-sub">Archived chat</div></div>' +
+        '<button class="mini-btn" data-unarchive="' + m.id + '">Bring back</button></div>';
+    }).join("") : '<div class="card empty">No archived chats.</div>';
+    document.querySelectorAll("[data-unarchive]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        delete state.archived[b.dataset.unarchive]; saveAll(); toast("Chat brought back."); renderMatches();
+      });
+    });
+    if (!activeMatches.length) {
+      box.innerHTML = '<div class="card empty">No matches here. Archived chats are in Archive.</div>';
+      return;
+    }
+    box.innerHTML = activeMatches.map(function (m) {
       var msgs = matchMessages(m);
       var lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
       var last = lastMsg ? (lastMsg.type === "voice" ? "🎙 Voice message · " + fmtDur(lastMsg.duration || 0) : lastMsg.text) : m.preview;
@@ -527,7 +617,8 @@
         '<span class="row-main"><span class="row-title">' + esc(m.name) + "</span><br>" +
         '<span class="row-sub">' + esc(last) + "</span></span>" +
         (m.unread ? '<span class="badge">' + m.unread + "</span>" : "") +
-        '<span class="row-sub">' + esc(m.time) + "</span></button>";
+        '<span class="row-sub">' + esc(m.time) + "</span>" +
+        '<span class="archive-btn" data-archive="' + m.id + '" title="Archive chat">Archive</span></button>';
     }).join("");
     document.querySelectorAll("[data-match]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -536,6 +627,13 @@
         openChat({ type: "match", id: m.id, title: m.name,
           subtitle: "You matched — chat here", color: m.color, backPage: "page-matches" });
         renderMatches();
+      });
+    });
+    document.querySelectorAll("[data-archive]").forEach(function (b) {
+      b.addEventListener("click", function (e) {
+        e.stopPropagation();
+        state.archived[b.dataset.archive] = true; saveAll();
+        toast("Chat archived."); renderMatches();
       });
     });
   }
@@ -831,7 +929,7 @@
     if (!confirm("Are you sure? This cannot be undone here.")) { return; }
     profile = null;
     state = { seen: {}, joined: {}, requested: {}, blocked: {},
-      matchMessages: {}, groupMessages: {}, snooze: "", myGroups: [] };
+      matchMessages: {}, groupMessages: {}, snooze: "", myGroups: [], archived: {} };
     saveAll(); applyAvatar(); showScreen("screen-welcome");
     toast("Account deleted on this device.");
   });
