@@ -93,6 +93,56 @@
     if (subId === "groups-explore" || subId === "groups-mine") { renderGroups(); }
     if (subId === "matches-main" || subId === "matches-archive") { renderMatches(); }
   }
+
+  /* Swipe anywhere on the screen to turn the page, like a book:
+     Swipe -> Discover -> Explore -> My groups -> Chats -> Archive */
+  var pageOrder = [
+    { page: "page-home", sub: "home-swipe" },
+    { page: "page-home", sub: "home-discover" },
+    { page: "page-groups", sub: "groups-explore" },
+    { page: "page-groups", sub: "groups-mine" },
+    { page: "page-matches", sub: "matches-main" },
+    { page: "page-matches", sub: "matches-archive" }
+  ];
+  function goToOrder(index) {
+    if (index < 0 || index >= pageOrder.length) { return; }
+    var target = pageOrder[index];
+    var currentIndex = pageOrder.findIndex(function (x) {
+      return x.page === currentPage && x.sub === currentSub[currentPage];
+    });
+    if (target.page !== currentPage) {
+      currentSub[target.page] = target.sub;
+      showPage(target.page);
+      var el = $(target.sub);
+      el.classList.remove("book-next", "book-prev");
+      void el.offsetWidth;
+      el.classList.add(index > currentIndex ? "book-next" : "book-prev");
+      if (target.sub === "home-discover") { renderDiscover(); }
+      if (target.page === "page-groups") { renderGroups(); }
+      if (target.page === "page-matches") { renderMatches(); }
+    } else {
+      switchSub(target.page, target.sub);
+    }
+  }
+  var touchStartX = null, touchStartY = null;
+  document.addEventListener("touchstart", function (e) {
+    if (!$("screen-app").classList.contains("active")) { return; }
+    if (currentPage === "page-chat" || currentPage === "page-settings") { return; }
+    if (e.target.closest(".date-panel, input, textarea, select")) { return; }
+    touchStartX = e.changedTouches[0].clientX;
+    touchStartY = e.changedTouches[0].clientY;
+  }, { passive: true });
+  document.addEventListener("touchend", function (e) {
+    if (touchStartX === null) { return; }
+    var dx = e.changedTouches[0].clientX - touchStartX;
+    var dy = e.changedTouches[0].clientY - touchStartY;
+    touchStartX = null; touchStartY = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.4) { return; }
+    var index = pageOrder.findIndex(function (x) {
+      return x.page === currentPage && x.sub === currentSub[currentPage];
+    });
+    goToOrder(dx < 0 ? index + 1 : index - 1); // swipe left = next page, right = back
+  }, { passive: true });
   function initial(name) { return (name || "?").trim().charAt(0).toUpperCase() || "?"; }
   function applyTheme() {
     document.body.classList.toggle("dark-mode", !!settings.darkMode);
