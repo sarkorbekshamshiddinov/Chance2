@@ -64,7 +64,9 @@ window.ChanceI18n={
   "Find one person by interest. Only the people you chose in Settings.": "Znajdź jedną osobę po zainteresowaniach. Tylko osoby wybrane w ustawieniach.",
   "Tap the mic in a chat to record. Max 2 minutes.": "Dotknij mikrofonu w czacie, aby nagrać. Maks. 2 minuty.",
   "Good to see you again.": "Miło Cię znowu widzieć.",
-  "Every connection has a beginning.": "Każde połączenie ma początek."
+  "Every connection has a beginning.": "Każde połączenie ma początek.",
+  "Write a message…": "Napisz wiadomość…",
+  "Example voice message": "Przykładowa wiadomość głosowa"
  },
  "O'zbekcha": {
   "Home": "Asosiy",
@@ -131,7 +133,9 @@ window.ChanceI18n={
   "Find one person by interest. Only the people you chose in Settings.": "Qiziqish bo'yicha bir odamni toping. Faqat sozlamalarda tanlagan odamlar.",
   "Tap the mic in a chat to record. Max 2 minutes.": "Yozish uchun chatda mikrofonga bosing. Maks. 2 daqiqa.",
   "Good to see you again.": "Sizni yana ko'rganimizdan xursandmiz.",
-  "Every connection has a beginning.": "Har bir aloqa boshlanishga ega."
+  "Every connection has a beginning.": "Har bir aloqa boshlanishga ega.",
+  "Write a message…": "Xabar yozing…",
+  "Example voice message": "Namuna ovozli xabar"
  },
  "Русский": {
   "Home": "Главная",
@@ -198,7 +202,9 @@ window.ChanceI18n={
   "Find one person by interest. Only the people you chose in Settings.": "Найдите одного человека по интересам. Только люди, выбранные в настройках.",
   "Tap the mic in a chat to record. Max 2 minutes.": "Нажмите микрофон в чате для записи. Макс. 2 минуты.",
   "Good to see you again.": "Рады видеть вас снова.",
-  "Every connection has a beginning.": "У каждой связи есть начало."
+  "Every connection has a beginning.": "У каждой связи есть начало.",
+  "Write a message…": "Напишите сообщение…",
+  "Example voice message": "Пример голосового сообщения"
  },
  "Українська": {
   "Home": "Головна",
@@ -265,6 +271,8 @@ window.ChanceI18n={
   "Find one person by interest. Only the people you chose in Settings.": "Знайдіть одну людину за інтересами. Лише люди, обрані в налаштуваннях.",
   "Tap the mic in a chat to record. Max 2 minutes.": "Натисніть мікрофон у чаті для запису. Макс. 2 хвилини.",
   "Good to see you again.": "Раді бачити вас знову.",
-  "Every connection has a beginning.": "Кожен зв'язок має початок."
+  "Every connection has a beginning.": "Кожен зв'язок має початок.",
+  "Write a message…": "Напишіть повідомлення…",
+  "Example voice message": "Приклад голосового повідомлення"
  }
 };
