@@ -234,3 +234,5 @@ body.dark-mode .sub-panel{background:#5A3D36}
 .book-prev{animation:bookPrev .55s ease both}
 .page-dragging{transition:none!important;will-change:transform,filter,opacity}
 .page-settling{transition:transform .35s ease,filter .35s ease,opacity .35s ease}
+
+.verified-badge{display:inline-flex;align-items:center;gap:4px;background:var(--sage);color:#FFF9F2;font-size:12px;font-weight:800;border-radius:999px;padding:3px 10px;vertical-align:middle;margin-left:6px}

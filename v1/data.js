@@ -43,7 +43,7 @@ window.ChanceData = {
     { id: "ex-anna", name: "Anna", age: 24, area: "Warsaw area", distance: "3 km away", gender: "Woman",
       interests: ["Coffee", "Cinema", "Travel"], studiesWork: "I study design", lookingFor: "Something real",
       promptQ: "A perfect Sunday for me is…", promptA: "Slow coffee, a long walk, and a film in the evening.",
-      color: "#C77E76" },
+      verified: true, color: "#C77E76" },
     { id: "ex-timur", name: "Timur", age: 26, area: "Warsaw area", distance: "5 km away", gender: "Man",
       interests: ["Football", "Cooking", "Live music"], studiesWork: "I work as a cook", lookingFor: "New people",
       promptQ: "Ask me about…", promptA: "The best street food in the city. I have a list.",
@@ -51,7 +51,7 @@ window.ChanceData = {
     { id: "ex-marta", name: "Marta", age: 23, area: "Praga area", distance: "6 km away", gender: "Woman",
       interests: ["Books", "Hiking", "Photography"], studiesWork: "I study psychology", lookingFor: "Chat first",
       promptQ: "I am happiest when…", promptA: "I am outside the city with a camera and no plan.",
-      color: "#D99A9A" },
+      verified: true, color: "#D99A9A" },
     { id: "ex-oleksii", name: "Oleksii", age: 27, area: "Warsaw area", distance: "8 km away", gender: "Man",
       interests: ["Cycling", "Games", "Languages"], studiesWork: "I work in IT", lookingFor: "Dates",
       promptQ: "Two truths and a wish…", promptA: "I speak three languages, I cycle everywhere, and I wish for more free weekends.",
@@ -59,7 +59,7 @@ window.ChanceData = {
     { id: "ex-alex", name: "Alex", age: 25, area: "Warsaw area", distance: "4 km away", gender: "Other",
       interests: ["Art", "Coffee", "Travel"], studiesWork: "I work as a photographer", lookingFor: "New people",
       promptQ: "I am happiest when…", promptA: "Golden hour, a camera, and good company.",
-      color: "#A8B8A0" }
+      verified: true, color: "#A8B8A0" }
   ],
   groups: [
     { id: "g-football", dateOffset: 5, time: "11:00", durationDays: 30, name: "Sunday football", purpose: "Casual football, all levels", area: "Warsaw area",

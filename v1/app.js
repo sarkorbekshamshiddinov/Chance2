@@ -428,7 +428,7 @@
     box.innerHTML =
       '<div class="profile-card">' +
       '<div class="profile-avatar" style="background:' + esc(p.color) + '">' + esc(initial(p.name)) + "</div>" +
-      '<div class="profile-name">' + esc(p.name) + ", " + p.age + "</div>" +
+      '<div class="profile-name">' + esc(p.name) + ", " + p.age + (p.verified ? ' <span class="verified-badge">✓ Verified photo</span>' : "") + "</div>" +
       '<div class="profile-meta">' + esc(p.area) + " · " + esc(p.distance) + "</div>" +
       "<div>" + esc(p.studiesWork) + "</div>" +
       '<div class="tag-row">' + p.interests.map(function (i) {
@@ -485,7 +485,7 @@
     box.innerHTML = list.length ? list.map(function (p) {
       return '<div class="group-card"><div class="group-avatar" style="background:' + esc(p.color) + '">' +
         esc(initial(p.name)) + '</div><div class="row-main"><div class="row-title">' +
-        esc(p.name) + ", " + p.age + '</div><div class="row-sub">' + esc(p.area) + " · " + esc(p.distance) +
+        esc(p.name) + ", " + p.age + (p.verified ? ' <span class="verified-badge">✓ Verified</span>' : "") + '</div><div class="row-sub">' + esc(p.area) + " · " + esc(p.distance) +
         "<br>" + esc(p.interests.join(" · ")) + "<br>" + esc(p.promptA) + "</div></div>" +
         '<button class="mini-btn" data-discover-like="' + p.id + '">♡ Like</button></div>';
     }).join("") : '<div class="card empty">No people in this section right now. Try All.</div>';
@@ -977,7 +977,28 @@
     settings.language = sLang.value; langSel.value = sLang.value; saveAll();
     toast("Language saved. Full translation comes later.");
   });
-  $("s-dark").addEventListener("click", function () {
+    function renderVerify() {
+    var el = $("verify-status"); if (!el) { return; }
+    if (profile && profile.verified) {
+      el.textContent = "✓ Verified — your profile shows the Verified photo badge, so people can trust your pictures belong to you.";
+    } else if (profile && profile.verificationStatus === "pending") {
+      el.textContent = "Selfie received — checking it against your profile photos…";
+    }
+  }
+  var verifyInput = $("verify-selfie");
+  if (verifyInput) {
+    verifyInput.addEventListener("change", function () {
+      if (!verifyInput.files || !verifyInput.files[0]) { return; }
+      if (!profile) { toast("Create your profile first, then verify."); return; }
+      profile.verificationStatus = "pending"; saveAll(); renderVerify();
+      setTimeout(function () {
+        profile.verified = true; profile.verificationStatus = "verified"; saveAll(); renderVerify();
+        toast("✓ Verified photo — badge added to your profile.");
+      }, 1600);
+    });
+  }
+  renderVerify();
+$("s-dark").addEventListener("click", function () {
     settings.darkMode = !settings.darkMode; saveAll(); applyTheme();
   });
   $("s-voice").addEventListener("click", function () {

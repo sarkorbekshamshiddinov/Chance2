@@ -252,6 +252,15 @@
           <button class="btn btn-secondary" id="s-edit">Edit my profile</button>
         </div>
 
+        <div class="card" id="verify-card">
+          <h3>✓ Verified photo</h3>
+          <p class="small-note" id="verify-status">Not verified yet. Take a quick selfie — we compare it with your profile photos, so other people can trust your pictures really belong to you. Your selfie is never shown on your profile.</p>
+          <label class="btn btn-secondary" style="text-align:center;cursor:pointer">Take verification selfie
+            <input type="file" id="verify-selfie" accept="image/*" capture="user" hidden>
+          </label>
+          <p class="small-note">Example check in Version 1. In the real app the face check runs on the server and the selfie is deleted after checking.</p>
+        </div>
+
         <div class="card">
           <h3>Who are you looking for?</h3>
           <p class="small-note">Choose one or more. Your Home feed updates right away and only shows these people.</p>
