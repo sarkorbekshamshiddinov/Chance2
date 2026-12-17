@@ -27,6 +27,7 @@
   });
   if (!state.myGroups) { state.myGroups = []; }
   if (!state.archived) { state.archived = {}; }
+  if (!state.adminDecisions) { state.adminDecisions = {}; }
   var draft = { gender: "", interests: [], lookingFor: "", lookingForPeople: [], photo: "", useInitials: false };
   var chatContext = null; // {type:"match"|"group", id, title, subtitle, color, backPage}
 
@@ -636,9 +637,35 @@
     html += other.length ? other.map(groupCard).join("")
       : '<div class="card empty">No other groups for this date.</div>';
     $("groups-list").innerHTML = html;
-    $("my-groups-list").innerHTML = '<div class="section-title">My groups' + dayText + "</div>" +
+    var pendingReqs = (D.joinRequests || []).filter(function (r) { return !state.adminDecisions[r.id]; });
+    var reqHtml = pendingReqs.length
+      ? '<div class="section-title">Join requests — you are admin (' + pendingReqs.length + ")</div>" +
+        pendingReqs.map(function (r) {
+          return '<div class="group-card"><div class="group-avatar">' + esc(initial(r.name)) + "</div>" +
+            '<div class="row-main"><div class="row-title">' + esc(r.name) + ", " + r.age +
+            (r.verified ? ' <span class="verified-badge">✓ Verified</span>' : "") + "</div>" +
+            '<div class="row-sub">Wants to join ' + esc(r.groupName) + "<br>“" + esc(r.note) + "”</div></div>" +
+            '<button class="mini-btn" data-approve-req="' + r.id + '">Approve</button>' +
+            '<button class="mini-btn request" data-decline-req="' + r.id + '">Decline</button></div>';
+        }).join("")
+      : "";
+    $("my-groups-list").innerHTML = reqHtml + '<div class="section-title">My groups' + dayText + "</div>" +
       (mine.length ? mine.map(groupCard).join("")
         : '<div class="card empty">No joined groups for this date. Explore groups and join one.</div>');
+    document.querySelectorAll("[data-approve-req]").forEach(function (b) {
+      b.addEventListener("click", function (e) {
+        e.stopPropagation();
+        state.adminDecisions[b.dataset.approveReq] = "approved"; saveAll();
+        toast("Approved — they can now enter the group chat."); renderGroups();
+      });
+    });
+    document.querySelectorAll("[data-decline-req]").forEach(function (b) {
+      b.addEventListener("click", function (e) {
+        e.stopPropagation();
+        state.adminDecisions[b.dataset.declineReq] = "declined"; saveAll();
+        toast("Declined. They will not see the group chat."); renderGroups();
+      });
+    });
     document.querySelectorAll("[data-join-group]").forEach(function (b) {
       b.addEventListener("click", function (e) {
         e.stopPropagation();

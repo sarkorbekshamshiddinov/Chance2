@@ -61,6 +61,11 @@ window.ChanceData = {
       promptQ: "I am happiest when…", promptA: "Golden hour, a camera, and good company.",
       verified: true, color: "#A8B8A0" }
   ],
+  // Example join requests for a group where you are admin (Version 1 demo)
+  joinRequests: [
+    { id: "req-1", groupName: "Your group", name: "Anna", age: 24, verified: true, note: "Hi, I would love to join!" },
+    { id: "req-2", groupName: "Your group", name: "Timur", age: 26, verified: false, note: "Can I join please?" }
+  ],
   groups: [
     { id: "g-football", dateOffset: 5, time: "11:00", durationDays: 30, name: "Sunday football", purpose: "Casual football, all levels", area: "Warsaw area",
       distance: "2 km away", members: 14, visibility: "public", interests: ["Football", "Running"],
