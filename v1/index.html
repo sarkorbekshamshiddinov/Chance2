@@ -254,10 +254,14 @@
 
         <div class="card" id="verify-card">
           <h3>✓ Verified photo</h3>
-          <p class="small-note" id="verify-status">Not verified yet. Take a quick selfie — we compare it with your profile photos, so other people can trust your pictures really belong to you. Your selfie is never shown on your profile.</p>
-          <label class="btn btn-secondary" style="text-align:center;cursor:pointer">Take verification selfie
-            <input type="file" id="verify-selfie" accept="image/*" capture="user" hidden>
-          </label>
+          <p class="small-note" id="verify-status">Not verified yet. Take a live photo now — we compare it with your profile photos, so other people can trust your pictures really belong to you. Your selfie is never shown on your profile.</p>
+          <button class="btn btn-secondary" id="verify-start">Take live verification photo</button>
+          <div id="verify-camera" hidden>
+            <video id="verify-video" autoplay playsinline muted style="width:100%;border-radius:20px;background:var(--peach)"></video>
+            <p class="small-note">Live photo only — no gallery upload. Look at camera, good light, no sunglasses.</p>
+            <button class="btn btn-primary" id="verify-capture">📸 Take live photo</button>
+            <button class="btn btn-ghost" id="verify-cancel">Cancel</button>
+          </div>
           <p class="small-note">Example check in Version 1. In the real app the face check runs on the server and the selfie is deleted after checking.</p>
         </div>
 

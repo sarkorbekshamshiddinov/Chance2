@@ -985,11 +985,40 @@
       el.textContent = "Selfie received — checking it against your profile photos…";
     }
   }
-  var verifyInput = $("verify-selfie");
-  if (verifyInput) {
-    verifyInput.addEventListener("change", function () {
-      if (!verifyInput.files || !verifyInput.files[0]) { return; }
+  var verifyStream = null;
+  function stopVerifyCamera() {
+    if (verifyStream) { verifyStream.getTracks().forEach(function (t) { t.stop(); }); verifyStream = null; }
+    var box = $("verify-camera"); if (box) { box.hidden = true; }
+  }
+  var verifyStart = $("verify-start");
+  if (verifyStart) {
+    verifyStart.addEventListener("click", function () {
       if (!profile) { toast("Create your profile first, then verify."); return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        toast("Live camera is not available on this device/browser."); return;
+      }
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false })
+        .then(function (stream) {
+          verifyStream = stream;
+          $("verify-camera").hidden = false;
+          $("verify-video").srcObject = stream;
+        })
+        .catch(function () { toast("Camera permission denied. Allow camera to verify."); });
+    });
+  }
+  var verifyCancel = $("verify-cancel");
+  if (verifyCancel) { verifyCancel.addEventListener("click", stopVerifyCamera); }
+  var verifyCapture = $("verify-capture");
+  if (verifyCapture) {
+    verifyCapture.addEventListener("click", function () {
+      var video = $("verify-video");
+      if (!video || !video.videoWidth) { toast("Camera is still starting — wait a second."); return; }
+      var canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      canvas.getContext("2d").drawImage(video, 0, 0);
+      // Live frame captured in-app (no gallery). Real app sends this frame
+      // to the server face check, then deletes it; it is never shown publicly.
+      stopVerifyCamera();
       profile.verificationStatus = "pending"; saveAll(); renderVerify();
       setTimeout(function () {
         profile.verified = true; profile.verificationStatus = "verified"; saveAll(); renderVerify();
