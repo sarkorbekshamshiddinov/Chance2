@@ -30,6 +30,28 @@
   var draft = { gender: "", interests: [], lookingFor: "", lookingForPeople: [], photo: "", useInitials: false };
   var chatContext = null; // {type:"match"|"group", id, title, subtitle, color, backPage}
 
+
+  var originalText = new WeakMap();
+  function applyLanguage() {
+    var lang = settings.language || (profile && profile.language) || "English";
+    var dict = (window.ChanceI18n && window.ChanceI18n[lang]) || {};
+    document.documentElement.lang = { English: "en", Polski: "pl", "O'zbekcha": "uz", "Русский": "ru", "Українська": "uk" }[lang] || "en";
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var nodes = [];
+    while (walker.nextNode()) { nodes.push(walker.currentNode); }
+    nodes.forEach(function (node) {
+      if (!originalText.has(node)) { originalText.set(node, node.nodeValue); }
+      var orig = originalText.get(node);
+      var trimmed = orig.trim();
+      if (dict[trimmed]) { node.nodeValue = orig.replace(trimmed, dict[trimmed]); }
+      else { node.nodeValue = orig; }
+    });
+    document.querySelectorAll("input[placeholder]").forEach(function (input) {
+      if (!input.dataset.origPlaceholder) { input.dataset.origPlaceholder = input.placeholder; }
+      var ph = input.dataset.origPlaceholder;
+      input.placeholder = dict[ph] || ph;
+    });
+  }
   function saveAll() {
     store.set("chanceV1Profile", profile);
     store.set("chanceV1Settings", settings);
@@ -77,6 +99,7 @@
       b.addEventListener("click", function () { switchSub(pageId, b.dataset.sub); });
     });
     tabs.forEach(function (t) { $(t.id).hidden = currentSub[pageId] !== t.id; });
+    applyLanguage();
   }
   function switchSub(pageId, subId) {
     var tabs = subTabs[pageId];
@@ -261,11 +284,13 @@
 
   /* ---------- profile form ---------- */
   var langSel = $("p-language"), sLang = $("s-language");
+  langSel.addEventListener("change", function () { settings.language = langSel.value; sLang.value = langSel.value; saveAll(); applyLanguage(); });
   D.languages.forEach(function (l) {
     langSel.insertAdjacentHTML("beforeend", "<option>" + esc(l) + "</option>");
     sLang.insertAdjacentHTML("beforeend", "<option>" + esc(l) + "</option>");
   });
   if (settings.language) { langSel.value = settings.language; sLang.value = settings.language; }
+  applyLanguage();
 
   function chipGroup(container, values, multi, onChange, multiArray) {
     container.innerHTML = "";
@@ -384,7 +409,7 @@
       language: langSel.value
     };
     settings.language = langSel.value; sLang.value = langSel.value;
-    saveAll(); renderSettingsLooking(); enterApp(); toast("Profile saved on this device.");
+    saveAll(); applyLanguage(); renderSettingsLooking(); enterApp(); toast("Profile saved on this device.");
   });
 
   /* ---------- Home ---------- */
@@ -1036,7 +1061,7 @@
     prefillProfileForm(); showScreen("screen-profile");
   });
   sLang.addEventListener("change", function () {
-    settings.language = sLang.value; langSel.value = sLang.value; saveAll();
+    settings.language = sLang.value; langSel.value = sLang.value; saveAll(); applyLanguage(); toast("Language: " + sLang.value);
     toast("Language saved. Full translation comes later.");
   });
     function renderVerify() {
