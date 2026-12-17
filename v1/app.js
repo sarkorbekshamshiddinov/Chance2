@@ -404,6 +404,14 @@
     }) || null;
   }
   function renderHome() {
+    var banner = $("verify-banner");
+    if (banner) {
+      banner.innerHTML = (profile && !profile.verified)
+        ? '<div class="card" style="border-color:var(--terracotta)"><div class="row-title">✓ Verify your photo</div><p class="small-note">Take a live photo so people can trust your pictures really belong to you. Verified profiles get a badge.</p><button class="btn btn-primary" id="verify-banner-btn">Verify now</button></div>'
+        : "";
+      var vb = $("verify-banner-btn");
+      if (vb) { vb.addEventListener("click", function () { showPage("page-settings"); var c = $("verify-card"); if (c) { c.scrollIntoView({ behavior: "smooth" }); } }); }
+    }
     var box = $("home-card");
     var p = nextProfile();
     if (!p) {
@@ -1022,7 +1030,7 @@
       profile.verificationStatus = "pending"; saveAll(); renderVerify();
       setTimeout(function () {
         profile.verified = true; profile.verificationStatus = "verified"; saveAll(); renderVerify();
-        toast("✓ Verified photo — badge added to your profile.");
+        toast("✓ Verified photo — badge added to your profile."); renderHome();
       }, 1600);
     });
   }
