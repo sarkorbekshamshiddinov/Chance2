@@ -463,8 +463,20 @@
   }
 
 
+  var selectedDiscoverSection = "all";
   function renderDiscover() {
-    var list = feedProfiles().filter(function (p) { return !state.blocked[p.id]; });
+    var section = (D.discoverSections || []).find(function (x) { return x.id === selectedDiscoverSection; }) || { interests: [] };
+    var secBox = $("discover-sections");
+    if (secBox) {
+      secBox.innerHTML = (D.discoverSections || []).map(function (x) {
+        return '<button class="date-chip' + (x.id === selectedDiscoverSection ? " selected" : "") + '" data-discover-section="' + x.id + '" style="min-width:auto;padding:10px 16px;font-size:14px;font-weight:700">' + esc(x.label) + "</button>";
+      }).join("");
+      secBox.querySelectorAll("[data-discover-section]").forEach(function (b) {
+        b.addEventListener("click", function () { selectedDiscoverSection = b.dataset.discoverSection; renderDiscover(); });
+      });
+    }
+    var list = feedProfiles().filter(function (p) { return !state.blocked[p.id]; })
+      .filter(function (p) { return !section.interests.length || p.interests.some(function (i) { return section.interests.indexOf(i) >= 0; }); });
     var box = $("discover-list");
     if (!lookingForPeople().length) {
       box.innerHTML = '<div class="card empty">Choose who you are looking for in Settings first.</div>';
@@ -476,7 +488,7 @@
         esc(p.name) + ", " + p.age + '</div><div class="row-sub">' + esc(p.area) + " · " + esc(p.distance) +
         "<br>" + esc(p.interests.join(" · ")) + "<br>" + esc(p.promptA) + "</div></div>" +
         '<button class="mini-btn" data-discover-like="' + p.id + '">♡ Like</button></div>';
-    }).join("") : '<div class="card empty">No people to discover right now.</div>';
+    }).join("") : '<div class="card empty">No people in this section right now. Try All.</div>';
     box.querySelectorAll("[data-discover-like]").forEach(function (b) {
       b.addEventListener("click", function () {
         var prof = D.profiles.find(function (x) { return x.id === b.dataset.discoverLike; });

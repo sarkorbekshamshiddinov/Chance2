@@ -14,6 +14,17 @@ window.ChanceData = {
     { label: "Life", items: ["Travel", "Languages", "Animals", "Nature", "Games", "Making things"] }
   ],
   lookingFor: ["Something real", "Dates", "New people", "Chat first"],
+  // Discover sections: find one person by interest (Groups = many people together)
+  discoverSections: [
+    { id: "all", label: "All", interests: [] },
+    { id: "music", label: "🎵 Music", interests: ["Live music"] },
+    { id: "cinema", label: "🎬 Cinema", interests: ["Cinema"] },
+    { id: "coffee", label: "☕ Coffee", interests: ["Coffee", "Tea"] },
+    { id: "sport", label: "⚽ Sport", interests: ["Football", "Running", "Gym", "Cycling", "Hiking", "Swimming"] },
+    { id: "food", label: "🍳 Food", interests: ["Cooking", "Baking", "Street food"] },
+    { id: "travel", label: "✈️ Travel", interests: ["Travel", "Languages", "Nature"] },
+    { id: "art", label: "📚 Books & art", interests: ["Books", "Photography", "Art", "Making things"] }
+  ],
   lookingForPeople: ["Men", "Women", "Others"],
   // Strict feed filter: "Women" only matches gender "Woman", etc.
   // No choice (empty/missing) matches nobody — never default to all.
