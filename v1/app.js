@@ -604,7 +604,7 @@
           : '<button class="mini-btn" data-join-group="' + g.id + '">Join</button>';
     var when = dateLabel(g.dateOffset || 0) + (g.time ? " · " + g.time : "") +
       " · " + durationLabel(g.durationDays);
-    return '<div class="group-card"><div class="group-avatar">' + esc(initial(g.name)) + "</div>" +
+    return '<div class="group-card" data-group-card="' + g.id + '" style="cursor:pointer" title="Open group"><div class="group-avatar">' + esc(initial(g.name)) + "</div>" +
       '<div class="row-main"><div class="row-title">' + esc(g.name) +
       ' <span class="pill">' + (g.visibility === "private" ? "Private" : "Open") + "</span>" +
       (g.admin ? ' <span class="pill admin-pill">You are admin</span>' : "") +
@@ -640,7 +640,8 @@
       (mine.length ? mine.map(groupCard).join("")
         : '<div class="card empty">No joined groups for this date. Explore groups and join one.</div>');
     document.querySelectorAll("[data-join-group]").forEach(function (b) {
-      b.addEventListener("click", function () {
+      b.addEventListener("click", function (e) {
+        e.stopPropagation();
         var g = allGroups().find(function (x) { return x.id === b.dataset.joinGroup; });
         if (g.visibility === "private") {
           state.requested[g.id] = true; toast("Request sent to the group admin.");
@@ -656,6 +657,24 @@
         openChat({ type: "group", id: g.id, title: g.name,
           subtitle: g.members + " members · " + dateLabel(g.dateOffset || 0) + (g.time ? " " + g.time : ""),
           color: "#A8B8A0", backPage: "page-groups" });
+      });
+    });
+    document.querySelectorAll("[data-group-card]").forEach(function (card) {
+      card.addEventListener("click", function () {
+        var g = allGroups().find(function (x) { return x.id === card.dataset.groupCard; });
+        if (!g) { return; }
+        if (groupJoined(g)) {
+          openChat({ type: "group", id: g.id, title: g.name,
+            subtitle: g.members + " members · " + dateLabel(g.dateOffset || 0) + (g.time ? " " + g.time : ""),
+            color: "#A8B8A0", backPage: "page-groups" });
+        } else if (g.visibility === "private") {
+          toast(state.requested[g.id] ? "Request sent — admin must approve you first." : "Private group — tap Request, admin must approve you.");
+        } else {
+          state.joined[g.id] = true; saveAll(); toast("You joined " + g.name + ".");
+          openChat({ type: "group", id: g.id, title: g.name,
+            subtitle: g.members + " members · " + dateLabel(g.dateOffset || 0) + (g.time ? " " + g.time : ""),
+            color: "#A8B8A0", backPage: "page-groups" });
+        }
       });
     });
   }
