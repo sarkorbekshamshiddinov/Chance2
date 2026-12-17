@@ -309,12 +309,13 @@
       <div class="page" id="page-chat">
         <div class="chat-header">
           <button class="back-btn" id="chat-back">←</button>
-          <div class="chat-avatar" id="chat-avatar">?</div>
-          <div>
+          <button class="chat-avatar" id="chat-avatar" aria-label="View profile" title="View profile" style="border:none;cursor:pointer">?</button>
+          <div id="chat-title-wrap" style="cursor:pointer" title="View profile">
             <div class="chat-title" id="chat-title">Chat</div>
             <div class="small-note" id="chat-subtitle"></div>
           </div>
         </div>
+        <div id="chat-profile" hidden></div>
         <div class="chat-messages" id="chat-messages"></div>
         <div class="recording-bar" id="recording-bar" hidden>
           <span class="rec-dot"></span>

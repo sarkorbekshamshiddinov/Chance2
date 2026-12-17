@@ -847,11 +847,52 @@
     $("chat-subtitle").textContent = ctx.subtitle;
     var av = $("chat-avatar");
     av.textContent = initial(ctx.title); av.style.background = ctx.color;
+    var cp = $("chat-profile"); if (cp) { cp.hidden = true; cp.innerHTML = ""; }
     showPage("page-chat"); renderChat();
   }
   $("chat-back").addEventListener("click", function () {
     showPage(chatContext ? chatContext.backPage : "page-matches");
   });
+  function toggleChatProfile() {
+    var box = $("chat-profile"); if (!box || !chatContext) { return; }
+    if (!box.hidden) { box.hidden = true; box.innerHTML = ""; return; }
+    if (chatContext.type === "match") {
+      var m = D.matches.find(function (x) { return x.id === chatContext.id; });
+      var prof = m ? D.profiles.find(function (x) { return x.id === m.profileId; }) : null;
+      if (!prof) { return; }
+      box.innerHTML =
+        '<div class="profile-card" style="margin-bottom:16px">' +
+        '<div class="profile-avatar" style="background:' + esc(prof.color) + '">' + esc(initial(prof.name)) + "</div>" +
+        '<div class="profile-name">' + esc(prof.name) + ", " + prof.age +
+        (prof.verified ? ' <span class="verified-badge">✓ Verified photo</span>' : "") + "</div>" +
+        '<div class="profile-meta">' + esc(prof.area) + " · " + esc(prof.distance) + "</div>" +
+        "<div>" + esc(prof.studiesWork) + "</div>" +
+        '<div class="tag-row">' + prof.interests.map(function (i) { return '<span class="tag">' + esc(i) + "</span>"; }).join("") + "</div>" +
+        '<div class="small-note">What I\'m looking for: ' + esc(prof.lookingFor) + "</div>" +
+        '<div class="prompt-box"><div class="prompt-q">' + esc(prof.promptQ) + "</div><div>" + esc(prof.promptA) + "</div></div>" +
+        '<button class="btn btn-ghost" id="chat-profile-close">Close profile</button>' +
+        '<div class="safety-row"><button id="chat-profile-block">Block</button><button id="chat-profile-report">Report</button></div></div>';
+    } else {
+      var g = allGroups().find(function (x) { return x.id === chatContext.id; });
+      if (!g) { return; }
+      box.innerHTML =
+        '<div class="profile-card" style="margin-bottom:16px">' +
+        '<div class="profile-avatar" style="background:var(--sage)">' + esc(initial(g.name)) + "</div>" +
+        '<div class="profile-name">' + esc(g.name) + "</div>" +
+        '<div class="profile-meta">' + esc(g.area || "") + " · " + (g.members || 1) + " members · " + (g.visibility === "private" ? "Private" : "Open") + "</div>" +
+        "<p>" + esc(g.purpose || "") + "</p>" +
+        '<button class="btn btn-ghost" id="chat-profile-close">Close</button></div>';
+    }
+    box.hidden = false;
+    var close = $("chat-profile-close");
+    if (close) { close.addEventListener("click", toggleChatProfile); }
+    var blk = $("chat-profile-block");
+    if (blk) { blk.addEventListener("click", function () { toast("Block option — confirm in real app."); }); }
+    var rep = $("chat-profile-report");
+    if (rep) { rep.addEventListener("click", function () { toast("Report option — tell us why in real app."); }); }
+  }
+  $("chat-avatar").addEventListener("click", toggleChatProfile);
+  $("chat-title-wrap").addEventListener("click", toggleChatProfile);
   function sendMessage() {
     var input = $("chat-input");
     var text = input.value.trim();
