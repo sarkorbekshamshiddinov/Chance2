@@ -404,14 +404,7 @@
     }) || null;
   }
   function renderHome() {
-    var banner = $("verify-banner");
-    if (banner) {
-      banner.innerHTML = (profile && !profile.verified)
-        ? '<div class="card" style="border-color:var(--terracotta)"><div class="row-title">✓ Verify your photo</div><p class="small-note">Take a live photo so people can trust your pictures really belong to you. Verified profiles get a badge.</p><button class="btn btn-primary" id="verify-banner-btn">Verify now</button></div>'
-        : "";
-      var vb = $("verify-banner-btn");
-      if (vb) { vb.addEventListener("click", function () { showPage("page-settings"); var c = $("verify-card"); if (c) { c.scrollIntoView({ behavior: "smooth" }); } }); }
-    }
+    var banner = $("verify-banner"); if (banner) { banner.innerHTML = ""; }
     var box = $("home-card");
     var p = nextProfile();
     if (!p) {
@@ -430,6 +423,26 @@
       $("home-change").addEventListener("click", function () { showPage("page-settings"); });
       $("home-again").addEventListener("click", function () {
         state.seen = {}; saveAll(); renderHome();
+      });
+      return;
+    }
+    var seenCount = Object.keys(state.seen).length;
+    if (profile && !profile.verified && seenCount > 0 && seenCount % 3 === 0 && state.verifyCardAt !== seenCount) {
+      box.innerHTML =
+        '<div class="profile-card">' +
+        '<div class="profile-avatar" style="background:var(--sage)">✓</div>' +
+        '<div class="profile-name">Verify your photo</div>' +
+        '<div class="profile-meta">Chance safety</div>' +
+        '<p>Take a live photo, so people can trust your pictures really belong to you. You get a ✓ Verified photo badge.</p>' +
+        '<div class="swipe-row"><button class="swipe-btn" id="verify-later">Later</button>' +
+        '<button class="swipe-btn like" id="verify-now">✓ Verify now</button></div>' +
+        '<p class="small-note">Optional — but verified profiles are trusted more.</p></div>';
+      $("verify-later").addEventListener("click", function () {
+        state.verifyCardAt = seenCount; saveAll(); renderHome();
+      });
+      $("verify-now").addEventListener("click", function () {
+        showPage("page-settings");
+        var c = $("verify-card"); if (c) { c.scrollIntoView({ behavior: "smooth" }); }
       });
       return;
     }
