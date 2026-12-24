@@ -17,6 +17,14 @@ const INTENTIONS = ["Something real","Long-term","Dates","Short-term","New peopl
 const GROUP_PURPOSES = ["Drinks","Football","Coffee","Food","Cinema","Music","Gym","Walks","Other"];
 const GENDERS = ["Man","Woman","Other"];
 const LOOKING = ["Men","Women","Others"];
+const PHOTO_SLOTS = ["Face","Full","Activity","Friends","Travel","You"];
+const PROMPTS = ["The way to my heart is…","I'm looking for…","A perfect Sunday is…","Two truths and a lie…","My simple pleasure is…","I geek out on…","Best travel story…","Coffee, tea, or…?"];
+const PROFILE_LANGUAGES = ["English","Polski","O'zbekcha","Русский","Українська","Deutsch","Français","Español"];
+const EDUCATION_LEVELS = ["School","College","University","Master's","PhD","Other education"];
+const starSignOf = dob => { const m=/^\d{4}-(\d{2})-(\d{2})$/.exec(dob||""); if(!m) return "";
+  const md=+m[1]*100+ +m[2];
+  const signs=[[119,"Capricorn"],[218,"Aquarius"],[320,"Pisces"],[419,"Aries"],[520,"Taurus"],[620,"Gemini"],[722,"Cancer"],[822,"Leo"],[922,"Virgo"],[1022,"Libra"],[1121,"Scorpio"],[1221,"Sagittarius"],[1231,"Capricorn"]];
+  return signs.find(([limit])=>md<=limit)?.[1]||"Capricorn"; };
 let PLACES = [];
 let PLACE_PICKS = [];
 let placesLoadPromise = null;
@@ -133,7 +141,7 @@ const state = {
     if (f) return { ageMin: Number.isFinite(f.ageMin)?f.ageMin:null, ageMax: Number.isFinite(f.ageMax)?f.ageMax:null, verified: !!f.verified, interests: Array.isArray(f.interests)?f.interests.filter(x=>INTERESTS.includes(x)):[] }; } catch {}
     return { ageMin: null, ageMax: null, verified: false, interests: [] }; })(),
   reg: null, crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: null, placeDistance: null, placeWhen: null, placeDuration: null, placeSavedOnly: false,
-  likePhotoIdx: {}, busy: {}, sheetMatch: null, sheetPerson: null, sheetPhotoIdx: 0,
+  likePhotoIdx: {}, busy: {}, editChapter: null, myPhotos: [], myPhotosLoaded: false, editFieldsMissing: false, sheetMatch: null, sheetPerson: null, sheetPhotoIdx: 0,
   sheetActions: "", sheetPlace: "", placeTarget: null, suppressClickUntil: 0,
   deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "", chatDraft: "",
 };
@@ -172,7 +180,7 @@ function resetUserState() {
     photoIdx: 0, deckLoading: false, deckError: "", matches: [], likes: [],
     likesLoading: false, chat: null, messages: [], channel: null, reg: null,
     crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: null, placeDistance: null, placeWhen: null, placeDuration: null, placeSavedOnly: false,
-    likePhotoIdx: {}, busy: {}, sheetMatch: null, sheetPerson: null, sheetActions: "",
+    likePhotoIdx: {}, busy: {}, editChapter: null, myPhotos: [], myPhotosLoaded: false, editFieldsMissing: false, sheetMatch: null, sheetPerson: null, sheetActions: "",
     sheetPlace: "", placeTarget: null, uploadedPath: "",
   });
   state.blockedIds = new Set();
@@ -191,11 +199,16 @@ function profileComplete(p) {
   return !!(p.first_name && p.age && p.gender && (p.looking_for||[]).length &&
             p.location && p.intention && (p.interests||[]).length && p.avatar_url);
 }
-const PROFILE_COLS = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work";
+const PROFILE_COLS = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work,headline,education,languages,height_cm,show_height,show_star,prompts,summary_text,summary_visible";
+const PROFILE_COLS_V2 = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work";
 const PROFILE_COLS_OLD = "id,first_name,age,location,avatar_url,bio,interests,is_visible";
 async function loadProfile() {
-  state.migrationMissing = false;
+  state.migrationMissing = false; state.editFieldsMissing = false;
   let { data, error } = await sb.from("profiles").select(PROFILE_COLS).eq("id", state.user.id).maybeSingle();
+  if (error && /column|schema cache/i.test(error.message || "")) {
+    state.editFieldsMissing = true;
+    ({ data, error } = await sb.from("profiles").select(PROFILE_COLS_V2).eq("id", state.user.id).maybeSingle());
+  }
   if (error && /column|schema cache/i.test(error.message || "")) {
     state.migrationMissing = true;
     ({ data, error } = await sb.from("profiles").select(PROFILE_COLS_OLD).eq("id", state.user.id).maybeSingle());
@@ -490,7 +503,14 @@ function cropHtml(existingUrl) {
         <span class="crop-preview-item profile"><img src="${esc(c.url)}" alt=""></span>
         <span class="crop-preview-item circle"><img src="${esc(c.url)}" alt=""></span>
       </div>
-      <div class="crop-preview"><span>Swipe</span><span>Likes</span><span>Profile</span><span>Circle</span></div>`;
+      <div class="crop-preview"><span>Swipe</span><span>Likes</span><span>Profile</span><span>Circle</span></div>
+      ${(c.warnings||[]).length && !c.warningsOk ? `<div class="photo-warnings" role="alert">${c.warnings.map(w=>`<p>${esc(w)}</p>`).join("")}
+        <div class="crop-actions"><button class="btn ghost small" data-act="crop-zoom-in">Zoom in</button>
+        <button class="btn ghost small" data-act="photo-choose">Choose another</button>
+        <button class="btn ghost small" data-act="crop-use-anyway">Use anyway</button></div></div>` : ""}
+      <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      ${c.target ? `<div class="crop-actions"><button class="btn ghost" data-act="crop-cancel">Cancel</button>
+        <button class="btn primary" data-act="crop-save">Save photo</button></div>` : ""}`;
   }
   if (existingUrl) {
     return `<button type="button" class="photo-pick" data-act="photo-choose">
@@ -528,10 +548,12 @@ function bindCrop() {
       const img = await new Promise((res, rej) => {
         const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url;
       });
-      if (state.crop?.url) URL.revokeObjectURL(state.crop.url);
-      if (state.reg) state.reg.photoFile = f;
-      state.crop = { file: f, url, zoom: 1, x: 0, y: 0,
-        natW: img.naturalWidth, natH: img.naturalHeight };
+      if (state.crop?.url && state.crop.url.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
+      if (state.reg && state.view === "register") state.reg.photoFile = f;
+      const target = state.crop?.target || (state.view === "edit" ? { slot: editState.photoSlot ?? 0, replaceId: null } : null);
+      state.crop = { file: f, url, zoom: 1, x: 0, y: 0, target,
+        natW: img.naturalWidth, natH: img.naturalHeight,
+        warnings: await photoWarnings(img, f, target), warningsOk: false };
       render();
     } catch {
       URL.revokeObjectURL(url);
@@ -547,16 +569,57 @@ function bindCrop() {
     clampCrop();
   };
   if (wrap) {
-    let drag = null;
-    wrap.onpointerdown = e => { drag = { x: e.clientX - state.crop.x, y: e.clientY - state.crop.y }; wrap.setPointerCapture(e.pointerId); };
+    let drag = null; const pointers = new Map(); let pinchDist = 0, pinchZoom = 1;
+    wrap.onpointerdown = e => { pointers.set(e.pointerId, {x:e.clientX,y:e.clientY});
+      wrap.setPointerCapture(e.pointerId);
+      if (pointers.size === 2) { const [a,b]=[...pointers.values()];
+        pinchDist = Math.hypot(a.x-b.x, a.y-b.y); pinchZoom = state.crop.zoom; drag = null; }
+      else drag = { x: e.clientX - state.crop.x, y: e.clientY - state.crop.y }; };
     wrap.onpointermove = e => {
+      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, {x:e.clientX,y:e.clientY});
+      if (pointers.size === 2 && pinchDist) { const [a,b]=[...pointers.values()];
+        state.crop.zoom = Math.max(1, Math.min(3, pinchZoom * Math.hypot(a.x-b.x,a.y-b.y) / pinchDist));
+        const img = $("#crop-img"), wide = state.crop.natW / state.crop.natH > 0.75;
+        if (img) { if (wide) { img.style.height=(100*state.crop.zoom)+"%"; img.style.width="auto"; }
+          else { img.style.width=(100*state.crop.zoom)+"%"; img.style.height="auto"; } }
+        const z=$("#crop-zoom"); if (z) z.value = state.crop.zoom;
+        clampCrop(); return; }
       if (!drag) return;
       state.crop.x = e.clientX - drag.x; state.crop.y = e.clientY - drag.y;
       clampCrop();
     };
-    wrap.onpointerup = wrap.onpointercancel = () => { drag = null; };
+    wrap.onpointerup = wrap.onpointercancel = e => { pointers.delete(e.pointerId); drag = null; pinchDist = 0; };
     requestAnimationFrame(clampCrop);
   }
+}
+async function photoWarnings(img, file, target) {
+  const warnings = [];
+  if (img.naturalWidth < 600 || img.naturalHeight < 800) warnings.push("This photo is small. It may look blurry in Swipe.");
+  try {
+    const c = document.createElement("canvas"); c.width = 64; c.height = 64;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, 64, 64);
+    const d = ctx.getImageData(0, 0, 64, 64).data;
+    let sum = 0, edges = 0, prev = null;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2]; sum += lum;
+      if (prev !== null) edges += Math.abs(lum - prev);
+      prev = lum;
+    }
+    const avg = sum / (d.length / 4), edgeAvg = edges / (d.length / 4);
+    if (avg < 55) warnings.push("This photo looks dark.");
+    if (edgeAvg < 4) warnings.push("This photo may be blurry.");
+  } catch {}
+  try {
+    if (window.FaceDetector) {
+      const faces = await new window.FaceDetector({ fastMode: true }).detect(img);
+      if (!faces.length) warnings.push("We could not see a clear face. Main photo should show your face clearly.");
+      else if (faces.length > 1 && (!target || target.slot === 0)) warnings.push("This looks like a group photo. Main photo should be only you.");
+      else if (faces[0].boundingBox.width < img.naturalWidth * 0.18) warnings.push("Your face looks small. Zoom in so people can see you.");
+    }
+  } catch {}
+  if (target?.slot === 0 && warnings.length) warnings.push("Main photo: solo, clear face, good light works best.");
+  return [...new Set(warnings)];
 }
 async function croppedBlob() {
   const c = state.crop; if (!c) return null;
@@ -1956,47 +2019,243 @@ function viewSettings() {
     </div></main>`;
 }
 const editState = {};
+function initEdit() {
+  const p = state.profile || {};
+  editState.e_gender = p.gender || "";
+  editState.e_looking = [...(p.looking_for || [])];
+  editState.e_intention = p.intention || "";
+  editState.e_interests = interestsOf(p);
+  editState.e_languages = Array.isArray(p.languages) ? [...p.languages] : [];
+  editState.e_prompts = Array.isArray(p.prompts) ? p.prompts.map(x => ({...x})) : [];
+  editState.draft = {
+    first_name: p.first_name || "", location: p.location || "",
+    bio: p.bio || "", studies_work: p.studies_work || "",
+    date_of_birth: p.date_of_birth || "", headline: p.headline || "",
+    education: p.education || "", height_cm: p.height_cm || "",
+    show_height: !!p.show_height, show_star: !!p.show_star,
+    summary_text: p.summary_text || "", summary_visible: !!p.summary_visible,
+  };
+}
 function captureEditFields() {
-  if (!editState.draft) editState.draft = {};
+  if (!editState.draft) initEdit();
   const d = editState.draft;
-  if ($("#e-name")) d.first_name = $("#e-name").value;
-  if ($("#e-city")) d.location = $("#e-city").value;
-  if ($("#e-bio")) d.bio = $("#e-bio").value;
-  if ($("#e-work")) d.studies_work = $("#e-work").value;
+  const get = (id, key) => { if ($(id)) d[key] = $(id).value; };
+  get("#e-name","first_name"); get("#e-city","location"); get("#e-bio","bio");
+  get("#e-work","studies_work"); get("#e-headline","headline");
+  get("#e-education","education"); get("#e-height","height_cm");
+  get("#e-summary","summary_text");
   if ($("#e-day")) d.date_of_birth = readDob("e");
+  document.querySelectorAll("[data-prompt-answer]").forEach(input => {
+    const item = editState.e_prompts.find(x => x.prompt === input.dataset.promptAnswer);
+    if (item) item.answer = input.value;
+  });
+}
+async function loadMyPhotos() {
+  if (!state.user) return;
+  let { data, error } = await sb.from("profile_photos")
+    .select("id,storage_path,url,position,is_primary,slot")
+    .eq("user_id", state.user.id).order("position").order("created_at");
+  if (error && /slot|column|schema cache/i.test(error.message || "")) {
+    ({ data, error } = await sb.from("profile_photos")
+      .select("id,storage_path,url,position,is_primary")
+      .eq("user_id", state.user.id).order("position").order("created_at"));
+  }
+  state.myPhotos = error ? [] : (data || []).slice(0, 6);
+  state.myPhotosLoaded = true;
+  if (state.view === "edit") render();
+}
+function photoAtSlot(slot) {
+  return state.myPhotos.find(ph => (ph.slot ?? ph.position) === slot)
+    || (slot === 0 && !state.myPhotos.length && state.profile?.avatar_url
+      ? { id: null, url: state.profile.avatar_url, position: 0, is_primary: true, slot: 0 } : null);
+}
+function editChapterDone(chapter) {
+  const p = state.profile || {}, d = editState.draft || {};
+  if (chapter === "basics") return !!(d.first_name && d.location && (state.myPhotos.length || p.avatar_url));
+  if (chapter === "looking") return !!(editState.e_intention && (editState.e_looking||[]).length);
+  if (chapter === "interests") return (editState.e_interests||[]).length > 0;
+  if (chapter === "about") return !!(d.headline || d.bio || d.studies_work || d.education || (editState.e_languages||[]).length || d.height_cm);
+  if (chapter === "prompts") return (editState.e_prompts||[]).some(x => x.answer?.trim()) || !!d.summary_text;
+  if (chapter === "verification") return !!p.verified;
+  return false;
+}
+function photosGridHtml() {
+  const count = state.myPhotos.length || (state.profile?.avatar_url ? 1 : 0);
+  return `<div class="group-label">Photos</div>
+    <p class="note" style="text-align:left">${count} of 6 · 4–6 best</p>
+    <div class="photo-grid">${PHOTO_SLOTS.map((label, slot) => {
+      const ph = photoAtSlot(slot);
+      return ph
+        ? `<button type="button" class="photo-slot filled" data-act="photo-menu" data-slot="${slot}" aria-label="${label} photo">
+            <img src="${esc(ph.url)}" alt=""><span>${label}${slot === 0 ? " · Main" : ""}</span></button>`
+        : `<button type="button" class="photo-slot" data-act="photo-add" data-slot="${slot}" aria-label="Add ${label} photo">
+            <b>＋</b><span>${label}</span></button>`;
+    }).join("")}</div>
+    <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>`;
 }
 function viewEdit() {
   const p = state.profile;
-  if (editState.e_gender === undefined) {
-    editState.e_gender = p.gender || "";
-    editState.e_looking = [...(p.looking_for || [])];
-    editState.e_intention = p.intention || "";
-    editState.e_interests = interestsOf(p);
-    editState.draft = {
-      first_name: p.first_name || "", location: p.location || "",
-      bio: p.bio || "", studies_work: p.studies_work || "",
-      date_of_birth: p.date_of_birth || "",
-    };
+  if (!editState.draft) initEdit();
+  if (!state.myPhotosLoaded) loadMyPhotos();
+  const d = editState.draft, chapter = state.editChapter;
+  if (!chapter) {
+    const rows = [["basics","Basics"],["looking","Looking for"],["interests","Interests"],
+      ["about","About"],["prompts","Prompts"],["verification","Verification"]];
+    return `<main class="reg">
+      <button class="back" data-act="settings-back2">← Settings</button>
+      <h2>Edit Profile</h2>
+      <div class="group-label">Complete your profile</div>
+      <div class="card edit-chapters">${rows.map(([id,label]) =>
+        `<button class="menu-row edit-chapter-row" data-act="edit-chapter" data-value="${id}">
+          <span>${label}</span><span class="edit-chapter-mark" aria-hidden="true">${editChapterDone(id) ? "✓" : "＋"}</span></button>`).join("")}
+      </div></main>`;
   }
-  const d = editState.draft;
+  let body = "", title = "";
+  if (chapter === "basics") {
+    title = "Basics";
+    body = `${state.crop?.url ? cropHtml("") : photosGridHtml()}
+      <label class="field">Name<input id="e-name" maxlength="40" value="${esc(d.first_name)}"></label>
+      <div class="group-label">Date of birth</div>${dobFields("e", d.date_of_birth === "invalid" ? "" : d.date_of_birth)}
+      <label class="field">City<input id="e-city" maxlength="80" value="${esc(d.location)}"></label>
+      <div class="group-label">I am</div>${chipRow("e_gender", GENDERS, editState.e_gender)}`;
+  } else if (chapter === "looking") {
+    title = "Looking for";
+    body = `<div class="group-label">Looking for</div>${chipRow("e_looking", LOOKING, editState.e_looking, true)}
+      <div class="group-label">What are you looking for?</div>${chipRow("e_intention", INTENTIONS, editState.e_intention)}`;
+  } else if (chapter === "interests") {
+    title = "Interests";
+    body = `<div class="group-label">Pick your interests</div>${chipRow("e_interests", INTERESTS, editState.e_interests, true)}`;
+  } else if (chapter === "about") {
+    title = "About";
+    const star = starSignOf(d.date_of_birth);
+    body = `${state.editFieldsMissing ? `<div class="setup-banner" style="margin:0">Chance is finishing setup. About details save after setup.</div>` : ""}
+      <label class="field">Headline<input id="e-headline" maxlength="80" value="${esc(d.headline)}" placeholder="Coffee, walks, good talks"></label>
+      <label class="field">About you<textarea id="e-bio" maxlength="500">${esc(d.bio)}</textarea></label>
+      <label class="field">Studies or work<input id="e-work" maxlength="120" value="${esc(d.studies_work)}"></label>
+      <label class="field">Education<select id="e-education">
+        <option value="">Choose</option>${EDUCATION_LEVELS.map(x =>
+          `<option value="${esc(x)}" ${d.education === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+      <div class="group-label">Languages</div>${chipRow("e_languages", PROFILE_LANGUAGES, editState.e_languages, true)}
+      <label class="field">Height (cm)<input id="e-height" type="number" min="120" max="230" inputmode="numeric" value="${esc(d.height_cm)}" placeholder="175"></label>
+      <div class="switch-row"><span>Show height</span>
+        <button class="switch${d.show_height ? " on" : ""}" data-act="edit-toggle" data-value="show_height" aria-label="Show height" aria-pressed="${!!d.show_height}"><i></i></button></div>
+      ${star ? `<div class="kv"><b>Star sign</b><span>${esc(star)}</span></div>` : ""}
+      <div class="switch-row"><span>Show star sign</span>
+        <button class="switch${d.show_star ? " on" : ""}" data-act="edit-toggle" data-value="show_star" aria-label="Show star sign" aria-pressed="${!!d.show_star}"><i></i></button></div>`;
+  } else if (chapter === "prompts") {
+    title = "Prompts";
+    const chosen = editState.e_prompts || [];
+    body = `${state.editFieldsMissing ? `<div class="setup-banner" style="margin:0">Chance is finishing setup. Prompts save after setup.</div>` : ""}
+      <div class="group-label">Choose 3 prompts</div>
+      <div class="chips">${PROMPTS.map(prompt => {
+        const on = chosen.some(x => x.prompt === prompt);
+        return `<button type="button" class="chip${on ? " on" : ""}" data-act="prompt-toggle" data-value="${esc(prompt)}" aria-pressed="${on}">${esc(prompt)}</button>`;
+      }).join("")}</div>
+      ${chosen.map(item => `<label class="field">${esc(item.prompt)}
+        <textarea maxlength="200" data-prompt-answer="${esc(item.prompt)}" placeholder="Your answer">${esc(item.answer || "")}</textarea></label>`).join("")}
+      <div class="group-label">What I'm looking for</div>
+      <label class="field">Summary<textarea id="e-summary" maxlength="240" placeholder="A short summary you approve">${esc(d.summary_text)}</textarea></label>
+      <div class="crop-actions">
+        <button class="btn ghost small" data-act="summary-generate">Make summary</button>
+        <button class="btn ghost small" data-act="summary-approve">Approve</button>
+        <button class="btn ghost small" data-act="summary-hide">${d.summary_visible ? "Hide" : "Hidden"}</button>
+      </div>`;
+  } else {
+    title = "Verification";
+    body = p.verified
+      ? `<div class="empty"><div class="big">Verified photo ✓</div>
+         <p class="note">Badge matches main photo. Changing main photo pauses the badge until checked.</p></div>`
+      : `<div class="empty"><div class="big">Not verified yet</div>
+         <p class="note">Live-photo verification opens soon. Your main photo should be solo with a clear face.</p></div>`;
+  }
   return `<main class="reg">
-    <button class="back" data-act="settings-back2">← Settings</button>
-    <h2>Edit Profile</h2>
-    <div class="group-label">Basics</div>
-    <div class="group-label">Photo</div>${cropHtml(p.avatar_url)}
-    <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
-    <label class="field">Name<input id="e-name" maxlength="40" value="${esc(d.first_name)}"></label>
-    <div class="group-label">Date of birth</div>${dobFields("e", d.date_of_birth === "invalid" ? "" : d.date_of_birth)}
-    <label class="field">City<input id="e-city" maxlength="80" value="${esc(d.location)}"></label>
-    <div class="group-label">I am</div>${chipRow("e_gender", GENDERS, editState.e_gender)}
-    <div class="group-label">Looking for</div>${chipRow("e_looking", LOOKING, editState.e_looking, true)}
-    <div class="group-label">What are you looking for?</div>${chipRow("e_intention", INTENTIONS, editState.e_intention)}
-    <div class="group-label">Interests</div>${chipRow("e_interests", INTERESTS, editState.e_interests, true)}
-    <div class="group-label">Complete your profile</div>
-    <label class="field">About you<textarea id="e-bio" maxlength="500">${esc(d.bio)}</textarea></label>
-    <label class="field">Studies or work<input id="e-work" maxlength="120" value="${esc(d.studies_work)}"></label>
+    <button class="back" data-act="edit-chapters">← Edit Profile</button>
+    <h2>${title}</h2>${body}
     <p class="error" id="e-error"></p>
-    <button class="btn primary" data-act="edit-save">Save</button></main>`;
+    ${chapter !== "verification" ? `<button class="btn primary" data-act="edit-save">Save</button>` : ""}
+  </main>`;
+}
+async function syncPhotoOrder() {
+  const ordered = [...state.myPhotos].sort((a,b) => (a.slot ?? a.position) - (b.slot ?? b.position));
+  for (let i = 0; i < ordered.length; i++) {
+    const ph = ordered[i];
+    const fields = { position: ph.slot ?? i, is_primary: (ph.slot ?? i) === 0 };
+    let { error } = await sb.from("profile_photos").update({ ...fields, slot: ph.slot ?? i }).eq("id", ph.id);
+    if (error && /slot|column|schema cache/i.test(error.message || ""))
+      ({ error } = await sb.from("profile_photos").update(fields).eq("id", ph.id));
+    if (error) throw error;
+    Object.assign(ph, fields);
+  }
+  const main = ordered.find(ph => (ph.slot ?? ph.position) === 0) || ordered[0];
+  if (main) {
+    const { error } = await sb.from("profiles").update({ avatar_url: main.url }).eq("id", state.user.id);
+    if (error) throw error;
+    state.profile.avatar_url = main.url;
+  }
+}
+async function saveCropPhoto(btn) {
+  const c = state.crop; if (!c?.target) return;
+  if ((c.warnings || []).length && !c.warningsOk) return toast("Check the photo warning first.");
+  const slot = c.target.slot, replace = state.myPhotos.find(ph => ph.id === c.target.replaceId);
+  if (slot === 0 && state.profile?.verified && replace?.url !== state.profile.avatar_url) {
+    // verified-main change was confirmed in the menu/choose flow
+  }
+  btn.disabled = true;
+  let path = "";
+  try {
+    const blob = await croppedBlob(); if (!blob) throw new Error("Could not save photo.");
+    path = `${state.user.id}/${crypto.randomUUID()}.jpg`;
+    const { error: upErr } = await sb.storage.from("profile-photos")
+      .upload(path, blob, { contentType: "image/jpeg", upsert: false });
+    if (upErr) throw upErr;
+    const { data } = sb.storage.from("profile-photos").getPublicUrl(path);
+    const row = { user_id: state.user.id, storage_path: path, url: data.publicUrl,
+      position: slot, is_primary: slot === 0, slot };
+    let { data: inserted, error } = await sb.from("profile_photos").insert(row)
+      .select("id,storage_path,url,position,is_primary").single();
+    if (error && /slot|column|schema cache/i.test(error.message || "")) {
+      const { slot: _slot, ...oldRow } = row;
+      ({ data: inserted, error } = await sb.from("profile_photos").insert(oldRow)
+        .select("id,storage_path,url,position,is_primary").single());
+    }
+    if (error) throw error;
+    inserted.slot = slot;
+    if (replace) {
+      state.myPhotos = state.myPhotos.filter(ph => ph.id !== replace.id);
+      await sb.from("profile_photos").delete().eq("id", replace.id);
+      if (replace.storage_path) await sb.storage.from("profile-photos").remove([replace.storage_path]);
+    }
+    state.myPhotos.push(inserted);
+    await syncPhotoOrder();
+    if (c.url.startsWith("blob:")) URL.revokeObjectURL(c.url);
+    state.crop = null;
+    await loadProfile(); render(); toast("Photo saved");
+    if (slot === 0 && state.profile?.verified === false) loadDeck();
+  } catch (e) {
+    if (path) await sb.storage.from("profile-photos").remove([path]).catch(() => {});
+    toast(e.message || "Could not save photo.");
+    btn.disabled = false;
+  }
+}
+function photoMenuSheet(slot) {
+  const ph = photoAtSlot(slot); if (!ph) return;
+  editState.photoSlot = slot;
+  openSheet(`<h3>${PHOTO_SLOTS[slot]}${slot === 0 ? " · Main" : ""}</h3>
+    ${slot !== 0 ? `<button class="menu-row" data-act="photo-make-main" data-slot="${slot}">Make main</button>` : ""}
+    <button class="menu-row" data-act="photo-recrop" data-slot="${slot}">Re-crop</button>
+    <button class="menu-row" data-act="photo-replace" data-slot="${slot}">Replace</button>
+    ${slot > 0 ? `<button class="menu-row" data-act="photo-move" data-slot="${slot}" data-dir="-1">Move left</button>` : ""}
+    ${slot < 5 && photoAtSlot(slot + 1) ? `<button class="menu-row" data-act="photo-move" data-slot="${slot}" data-dir="1">Move right</button>` : ""}
+    <button class="menu-row danger" data-act="photo-delete" data-slot="${slot}">Delete photo</button>
+    <button class="btn ghost" data-act="sheet-close">Cancel</button>`);
+}
+function confirmVerifiedMain(nextAct, slot) {
+  if (!state.profile?.verified || slot !== 0) return false;
+  openSheet(`<h3>Change main photo?</h3>
+    <p>New main must match verified live photo. Badge pauses until checked.</p>
+    <button class="btn primary" data-act="${nextAct}" data-slot="${slot}" data-confirmed="1">Change anyway</button>
+    <button class="btn ghost" data-act="sheet-close">Keep main</button>`);
+  return true;
 }
 async function saveEdit(btn) {
   captureEditFields();
@@ -2022,23 +2281,32 @@ async function saveEdit(btn) {
   if (!fields.gender || !(fields.looking_for||[]).length) return err.textContent = "Choose I am and Looking for.";
   if (!fields.intention) return err.textContent = "Choose what you are looking for.";
   if (!(fields.interests||[]).length) return err.textContent = "Pick at least one interest.";
+  const height = d.height_cm === "" ? null : Number(d.height_cm);
+  if (height !== null && (!Number.isFinite(height) || height < 120 || height > 230))
+    return err.textContent = "Height should be 120–230 cm.";
+  if (!state.editFieldsMissing) {
+    Object.assign(fields, {
+      headline: d.headline.trim() || null, education: d.education || null,
+      languages: editState.e_languages || [], height_cm: height,
+      show_height: !!d.show_height, show_star: !!d.show_star,
+      prompts: (editState.e_prompts || []).filter(x => x.answer?.trim())
+        .map(x => ({ prompt: x.prompt, answer: x.answer.trim().slice(0, 200) })).slice(0, 3),
+      summary_text: d.summary_text.trim() || null,
+      summary_visible: !!d.summary_visible && !!d.summary_text.trim(),
+    });
+  }
   btn.disabled = true;
   try {
-    if (state.crop) fields.avatar_url = await uploadPhoto();
     const { error } = await sb.from("profiles").upsert(fields, { onConflict: "id" });
     if (error) throw error;
-    if (state.crop?.url) URL.revokeObjectURL(state.crop.url);
-    state.crop = null; state.uploadedPath = "";
-    Object.keys(editState).forEach(k => delete editState[k]);
     await loadProfile();
-    state.view = "settings"; render(); toast("Profile saved");
+    initEdit();
+    state.editChapter = null; render(); toast("Profile saved");
     loadDeck();
   } catch (e) {
-    await cleanupUploaded();
     err.textContent = e.message || "Could not save."; btn.disabled = false;
   }
 }
-
 /* ---------------- Sheets ---------------- */
 function openSheet(html) {
   document.body.classList.add("sheet-open");
@@ -2068,7 +2336,14 @@ function profileSheet(p, actions="", photoIdx=0) {
     ${p.location ? `<div class="kv"><b>City</b><span data-user-content>${esc(p.location)}</span></div>` : ""}
     ${p.intention ? `<div class="kv"><b>Looking for</b><span>${esc(p.intention)}</span></div>` : ""}
     ${p.studies_work ? `<div class="kv"><b>Studies / work</b><span data-user-content>${esc(p.studies_work)}</span></div>` : ""}
+    ${p.headline ? `<p class="profile-headline" data-user-content>${esc(p.headline)}</p>` : ""}
     ${p.bio ? `<div class="kv"><b>About</b><span data-user-content>${esc(p.bio)}</span></div>` : ""}
+    ${p.education ? `<div class="kv"><b>Education</b><span>${esc(p.education)}</span></div>` : ""}
+    ${(p.languages||[]).length ? `<div class="kv"><b>Languages</b><span>${esc((p.languages||[]).join(", "))}</span></div>` : ""}
+    ${p.show_height && p.height_cm ? `<div class="kv"><b>Height</b><span>${esc(p.height_cm)} cm</span></div>` : ""}
+    ${p.star_sign ? `<div class="kv"><b>Star sign</b><span>${esc(p.star_sign)}</span></div>` : ""}
+    ${(p.prompts||[]).map(item => `<div class="prompt-card"><b>${esc(item.prompt)}</b><p data-user-content>${esc(item.answer)}</p></div>`).join("")}
+    ${p.summary_visible && p.summary_text ? `<div class="kv"><b>What I'm looking for</b><span data-user-content>${esc(p.summary_text)}</span></div>` : ""}
     ${ints.length ? `<div class="chips">${ints.map(i=>`<span class="chip on">${esc(i)}</span>`).join("")}</div>` : ""}
     ${actions}
     <button class="menu-row" data-act="sheet-report" data-id="${esc(p.id)}">Report</button>
@@ -2500,15 +2775,97 @@ document.addEventListener("click", async e => {
     "open-settings": () => { state.view = "settings"; render(); },
     "settings-back": () => { state.view = "app"; render(); },
     "settings-back2": () => {
-      if (state.crop?.url) URL.revokeObjectURL(state.crop.url);
-      state.crop = null; Object.keys(editState).forEach(k => delete editState[k]);
+      if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
+      state.crop = null; state.editChapter = null;
+      Object.keys(editState).forEach(k => delete editState[k]);
       state.view = "settings"; render();
     },
     "open-edit": () => {
       Object.keys(editState).forEach(k => delete editState[k]);
-      if (state.crop?.url) URL.revokeObjectURL(state.crop.url);
-      state.crop = null; state.view = "edit"; render();
+      if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
+      state.crop = null; state.editChapter = null; state.myPhotosLoaded = false;
+      initEdit(); state.view = "edit"; render(); loadMyPhotos();
     },
+    "edit-chapter": () => { captureEditFields(); state.editChapter = el.dataset.value; render(); },
+    "edit-chapters": () => { captureEditFields();
+      if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
+      state.crop = null; state.editChapter = null; render(); },
+    "edit-toggle": () => { captureEditFields();
+      editState.draft[el.dataset.value] = !editState.draft[el.dataset.value]; render(); },
+    "prompt-toggle": () => { captureEditFields();
+      const list = editState.e_prompts, i = list.findIndex(x => x.prompt === el.dataset.value);
+      if (i >= 0) list.splice(i, 1);
+      else if (list.length >= 3) return toast("Choose 3 prompts only.");
+      else list.push({ prompt: el.dataset.value, answer: "" });
+      render(); },
+    "summary-generate": () => { captureEditFields();
+      const ints = (editState.e_interests || []).slice(0, 3).join(", ");
+      editState.draft.summary_text =
+        `${editState.e_intention || "New people"}${ints ? ` · into ${ints}` : ""}.`;
+      editState.draft.summary_visible = false; render(); },
+    "summary-approve": () => { captureEditFields();
+      if (!editState.draft.summary_text.trim()) return toast("Write a summary first.");
+      editState.draft.summary_visible = true; render(); toast("Summary approved"); },
+    "summary-hide": () => { captureEditFields();
+      editState.draft.summary_visible = false; render(); },
+    "photo-add": () => { captureEditFields(); editState.photoSlot = Number(el.dataset.slot);
+      state.crop = { target: { slot: editState.photoSlot, replaceId: null } };
+      $("#r-photo")?.click(); },
+    "photo-menu": () => { captureEditFields(); photoMenuSheet(Number(el.dataset.slot)); },
+    "photo-replace": () => { const slot = Number(el.dataset.slot);
+      if (!el.dataset.confirmed && confirmVerifiedMain("photo-replace", slot)) return;
+      closeSheet(); editState.photoSlot = slot;
+      state.crop = { target: { slot, replaceId: photoAtSlot(slot)?.id || null } };
+      render(); setTimeout(() => $("#r-photo")?.click(), 30); },
+    "photo-recrop": async () => { const slot = Number(el.dataset.slot), ph = photoAtSlot(slot);
+      if (!ph) return;
+      if (!el.dataset.confirmed && confirmVerifiedMain("photo-recrop", slot)) return;
+      closeSheet();
+      try {
+        const img = await new Promise((res, rej) => { const i = new Image();
+          i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = rej; i.src = ph.url; });
+        state.crop = { file: null, url: ph.url, zoom: 1, x: 0, y: 0,
+          natW: img.naturalWidth, natH: img.naturalHeight,
+          target: { slot, replaceId: ph.id }, warnings: [], warningsOk: true };
+        render();
+      } catch { toast("That photo could not be opened. Choose another."); } },
+    "photo-make-main": async () => { const slot = Number(el.dataset.slot);
+      if (!el.dataset.confirmed && confirmVerifiedMain("photo-make-main", slot)) return;
+      const ph = photoAtSlot(slot), main = photoAtSlot(0);
+      if (!ph?.id) return;
+      try {
+        if (main?.id) { main.slot = slot; main.position = slot; }
+        ph.slot = 0; ph.position = 0;
+        await syncPhotoOrder(); closeSheet(); await loadProfile(); render(); toast("Main photo saved");
+      } catch (e) { toast(e.message || "Could not save photo."); } },
+    "photo-move": async () => { const slot = Number(el.dataset.slot), dir = Number(el.dataset.dir);
+      const ph = photoAtSlot(slot), other = photoAtSlot(slot + dir);
+      if (!ph?.id || !other?.id) return;
+      if (slot + dir === 0 && !el.dataset.confirmed && confirmVerifiedMain("photo-move", 0)) return;
+      try {
+        ph.slot = slot + dir; ph.position = slot + dir;
+        other.slot = slot; other.position = slot;
+        await syncPhotoOrder(); closeSheet(); await loadProfile(); render(); toast("Photo moved");
+      } catch (e) { toast(e.message || "Could not save photo."); } },
+    "photo-delete": async () => { const slot = Number(el.dataset.slot), ph = photoAtSlot(slot);
+      if (!ph) return;
+      if (state.myPhotos.length <= 1) return toast("Keep at least one photo.");
+      try {
+        if (ph.id) { const { error } = await sb.from("profile_photos").delete().eq("id", ph.id);
+          if (error) throw error; }
+        if (ph.storage_path) await sb.storage.from("profile-photos").remove([ph.storage_path]);
+        state.myPhotos = state.myPhotos.filter(x => x.id !== ph.id);
+        state.myPhotos.sort((a,b) => (a.slot ?? a.position) - (b.slot ?? b.position))
+          .forEach((x, i) => { x.slot = i; x.position = i; });
+        await syncPhotoOrder(); closeSheet(); await loadProfile(); render(); toast("Photo deleted");
+      } catch (e) { toast(e.message || "Could not delete photo."); } },
+    "crop-save": () => saveCropPhoto(el),
+    "crop-cancel": () => { if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
+      state.crop = null; render(); },
+    "crop-zoom-in": () => { if (state.crop) { captureFormFields();
+      state.crop.zoom = Math.min(3, (state.crop.zoom || 1) + 0.5); render(); } },
+    "crop-use-anyway": () => { if (state.crop) { captureFormFields();
+      state.crop.warningsOk = true; render(); } },
     "edit-save": () => saveEdit(el),
     "theme": () => { localStorage.setItem("chanceV2Theme", el.dataset.value); applyTheme(); render(); },
     "visibility": async () => {
@@ -2726,7 +3083,7 @@ document.addEventListener("click", async e => {
     "group-remove-member","visibility","logout","delete-confirm","edit-save",
     "chat-delete-confirm","chat-block","chat-row-block","sheet-block","group-msg-block",
     "report-reason","like-back","like-pass","like-profile-pass","like-profile-back",
-    "voice-send","chat-msg-delete",
+    "voice-send","chat-msg-delete","crop-save","photo-make-main","photo-move","photo-delete",
   ]);
   if (guarded.has(act)) el.disabled = true;
   try {
