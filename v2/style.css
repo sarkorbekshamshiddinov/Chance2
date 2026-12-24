@@ -995,3 +995,17 @@ html[data-theme="black"] .ambient-halo{opacity:.56}
 .admin-message time{font-size:11px;color:var(--muted)}
 .account-status-card{display:flex;flex-direction:column;gap:10px}
 @media(max-width:560px){.admin-people{grid-template-columns:1fr}}
+
+/* Account login email + change password */
+.account-email{font-weight:800;font-size:17px;overflow-wrap:anywhere;margin:6px 0 4px}
+.pw-strength{display:flex;align-items:center;gap:10px;min-height:22px;font-size:13px;font-weight:750;color:var(--muted)}
+.pw-bar{flex:1;height:8px;border-radius:999px;background:var(--line);overflow:hidden}
+.pw-bar i{display:block;height:100%;width:0;border-radius:999px;background:var(--terra);transition:width .2s ease}
+.pw-bar i[data-score="1"]{background:var(--bad)}
+.pw-bar i[data-score="2"]{background:#D9A441}
+.pw-bar i[data-score="3"],.pw-bar i[data-score="4"],.pw-bar i[data-score="5"]{background:#5B8C5A}
+.pw-check{display:flex;align-items:center;gap:10px;min-height:48px;font-weight:750;cursor:pointer}
+.pw-check input{width:22px;height:22px;accent-color:var(--terra);flex:none}
+.pw-actions{display:flex;gap:12px}
+.pw-actions .btn{flex:1}
+@media(prefers-reduced-motion:reduce){.pw-bar i{transition:none}}

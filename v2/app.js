@@ -146,6 +146,7 @@ const state = {
   settingsPanel: false, settingsSection: null, settingsFieldsMissing: false,
   feedbackDraft: { category: "", message: "", contact: "" }, feedbackSent: false,
   snoozeChoice: null, blockedProfiles: null,
+  pwOpen: false, pwBusy: false, pwDone: false,
   notifyChannel: null, notifyDots: { matches:false, groups:false, likes:false },
   pushStatus: "unknown", pushBusy: false,
   moderationRole: null, accountStatus: null, moderationSetupMissing: false,
@@ -195,6 +196,7 @@ function resetUserState() {
     settingsPanel: false, settingsSection: null, settingsFieldsMissing: false,
     feedbackDraft: { category: "", message: "", contact: "" }, feedbackSent: false,
     snoozeChoice: null, blockedProfiles: null,
+    pwOpen: false, pwBusy: false, pwDone: false,
     notifyDots: { matches:false, groups:false, likes:false }, pushStatus: "unknown", pushBusy: false,
     moderationRole: null, accountStatus: null, moderationSetupMissing: false,
     adminTab: "open", adminQueue: [], adminAppeals: [], adminLoading: false,
@@ -2792,6 +2794,122 @@ async function loadBlockedProfiles() {
   if (state.view === "settings") render();
 }
 
+
+/* Account login email + change password (own account only).
+   Email comes from the Supabase auth session user — never from the
+   public profile row, never shown to anyone else. Changing the
+   password re-authenticates with the current password first, then
+   updateUser. Passwords are never stored in state or logged. */
+function passwordStrength(pw) {
+  let score = 0;
+  if (pw.length >= 8) score++;
+  if (pw.length >= 12) score++;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++;
+  if (/\d/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw)) score++;
+  const label = !pw ? "" : score <= 1 ? "Weak" : score === 2 ? "Okay"
+    : score === 3 ? "Strong" : "Very strong";
+  return { score, label };
+}
+function hasPasswordLogin() {
+  const u = state.user || {};
+  const identities = Array.isArray(u.identities) ? u.identities : [];
+  if (identities.length) return identities.some(i => i.provider === "email");
+  return !u.app_metadata?.provider || u.app_metadata.provider === "email";
+}
+function accountLoginCardHtml() {
+  const email = state.user?.email || "";
+  const confirmed = !!(state.user?.email_confirmed_at || state.user?.confirmed_at);
+  const pwForm = !hasPasswordLogin()
+    ? `<p class="note" style="text-align:left">You sign in without a password, so there is no password to change.</p>`
+    : state.pwDone
+    ? `<p class="note" style="text-align:left">Password changed. Use the new password next time you log in.</p>
+       <button class="btn ghost" data-act="pw-open">Change password again</button>`
+    : !state.pwOpen
+    ? `<button class="btn ghost" data-act="pw-open">Change password</button>`
+    : `<label class="field">Current password<input id="pw-current" type="password" autocomplete="current-password" placeholder="Your current password"></label>
+       <label class="field">New password<input id="pw-new" type="password" autocomplete="new-password" placeholder="At least 8 characters"></label>
+       <div class="pw-strength" aria-live="polite"><span class="pw-bar"><i id="pw-bar-fill"></i></span><span id="pw-strength-label"></span></div>
+       <label class="field">New password again<input id="pw-confirm" type="password" autocomplete="new-password" placeholder="Same new password"></label>
+       <label class="pw-check"><input id="pw-signout-others" type="checkbox"> Sign out other devices</label>
+       <p class="note" style="text-align:left">Other devices stay signed in unless you choose Sign out other devices. This device stays signed in.</p>
+       <p class="error" id="pw-error"></p>
+       <div class="pw-actions">
+         <button class="btn ghost" data-act="pw-cancel" ${state.pwBusy?"disabled":""}>Cancel</button>
+         <button class="btn primary" data-act="pw-save" ${state.pwBusy?"disabled":""}>${state.pwBusy?"Changing…":"Change password"}</button>
+       </div>`;
+  return `<div class="card" style="margin-bottom:16px">
+    <div class="group-label">Login email</div>
+    <p class="account-email" data-user-content>${esc(email)}</p>
+    <p class="note" style="text-align:left">${confirmed ? "Email confirmed. " : ""}Only you can see this email. Use it to log in.</p>
+    ${pwForm}
+  </div>`;
+}
+function updatePwStrength() {
+  const input = $("#pw-new"), fill = $("#pw-bar-fill"), label = $("#pw-strength-label");
+  if (!input || !fill || !label) return;
+  const { score, label: text } = passwordStrength(input.value);
+  fill.style.width = (score * 20) + "%";
+  fill.dataset.score = score;
+  label.textContent = text ? tr(text) : "";
+}
+async function changePassword() {
+  if (state.pwBusy) return;
+  const email = state.user?.email || "";
+  const current = $("#pw-current")?.value || "";
+  const next = $("#pw-new")?.value || "";
+  const confirm = $("#pw-confirm")?.value || "";
+  const signOutOthers = !!$("#pw-signout-others")?.checked;
+  const fail = msg => { const e = $("#pw-error"); if (e) e.textContent = tr(msg); };
+  if (!email) return fail("Could not read your login email. Log out and log in again.");
+  if (!current) return fail("Write your current password.");
+  if (next.length < 8) return fail("Password needs at least 8 characters.");
+  if (passwordStrength(next).score < 2)
+    return fail("Password is too weak. Make it longer, or add a number or symbol.");
+  if (next === current) return fail("New password must be different from the current one.");
+  if (next !== confirm) return fail("New passwords do not match.");
+  // Busy in place (no re-render): typed passwords survive an error.
+  state.pwBusy = true;
+  const saveBtn = document.querySelector('[data-act="pw-save"]');
+  const cancelBtn = document.querySelector('[data-act="pw-cancel"]');
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = tr("Changing…"); }
+  if (cancelBtn) cancelBtn.disabled = true;
+  const unlock = () => {
+    state.pwBusy = false;
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = tr("Change password"); }
+    if (cancelBtn) cancelBtn.disabled = false;
+  };
+  try {
+    // Re-authenticate: a stolen open session alone cannot change it.
+    const { error: reauthError } = await sb.auth.signInWithPassword({ email, password: current });
+    if (reauthError) {
+      unlock();
+      return fail(/invalid|credentials/i.test(reauthError.message || "")
+        ? "Current password is wrong." : (reauthError.message || "Could not check current password."));
+    }
+    const { error } = await sb.auth.updateUser({ password: next });
+    if (error) {
+      unlock();
+      return fail(/same|different/i.test(error.message || "")
+        ? "New password must be different from the current one."
+        : /weak|short|length|characters/i.test(error.message || "")
+        ? "Password is too weak. Make it longer, or add a number or symbol."
+        : (error.message || "Password not changed."));
+    }
+    let othersNote = "";
+    if (signOutOthers) {
+      const { error: outError } = await sb.auth.signOut({ scope: "others" });
+      if (outError) othersNote = " Other devices could not be signed out.";
+    }
+    state.pwBusy = false; state.pwOpen = false; state.pwDone = true;
+    render();
+    toast(tr("Password changed.") + (othersNote ? tr(othersNote) : ""));
+  } catch {
+    unlock();
+    fail("Check your connection and try again.");
+  }
+}
+
 function viewSettings() {
   // Account Settings page (panel row opens this).
   if (state.blockedProfiles === null) loadBlockedProfiles();
@@ -2807,6 +2925,7 @@ function viewSettings() {
     <h2 class="account-title">Account Settings</h2>
     ${setupBanner()}
     ${accountStatusCardHtml()}
+    ${accountLoginCardHtml()}
     <div class="card">
       <div class="group-label">Snooze</div>
       ${snoozed
@@ -3886,6 +4005,8 @@ function render() {
     state.bookEnter = 0;
   }
   bindCrop();
+  const pwNew = $("#pw-new");
+  if (pwNew) { pwNew.addEventListener("input", updatePwStrength); updatePwStrength(); }
   if (state.view === "register") {
     app.querySelectorAll("input").forEach(input =>
       input.addEventListener("input", updateRegNext));
@@ -4171,7 +4292,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v28" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v29" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -4272,7 +4393,11 @@ document.addEventListener("click", async e => {
     },
     "hint-got-it": () => dismissHint(),
     "hints-replay": () => { replayHints(); },
-    "settings-back": () => { state.view = "app"; state.settingsPanel = true; render(); },
+    "pw-open": () => { state.pwOpen = true; state.pwDone = false; render();
+      setTimeout(() => $("#pw-current")?.focus(), 60); },
+    "pw-cancel": () => { state.pwOpen = false; render(); },
+    "pw-save": () => changePassword(),
+    "settings-back": () => { state.pwOpen = false; state.view = "app"; state.settingsPanel = true; render(); },
     "settings-back2": () => { cleanupVerification();
       if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
       state.crop = null; state.editChapter = null;
