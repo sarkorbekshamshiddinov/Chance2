@@ -66,7 +66,7 @@ create/join/chat test work.
 
 ## Honest visualization gaps (next stages)
 
-- Voice messages are built (?v=12) but need supabase-008 run
+- Voice messages are built (?v=13); SQL008 run, supabase-009-voice-fix run still needed after a group voice send failure
   in Supabase before sending works; before that the mic records
   and honestly says voice is not switched on yet.
 - 5 languages, first-time hints, live-photo

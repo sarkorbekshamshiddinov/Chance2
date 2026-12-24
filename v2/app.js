@@ -1535,6 +1535,22 @@ function pickVoiceMime() {
   }
   return null;
 }
+function normalizeVoiceMime(mime) {
+  const base = String(mime || "").split(";")[0].trim().toLowerCase();
+  if (base === "audio/x-m4a" || base === "audio/m4a" || base === "video/mp4") return "audio/mp4";
+  return ["audio/webm", "audio/mp4", "audio/ogg", "audio/mpeg"].includes(base) ? base : "audio/webm";
+}
+function voiceErrorText(err, stage) {
+  const raw = String(err?.message || err?.error || err || "unknown error")
+    .replace(/https?:\/\/\S+/gi, "[url]").replace(/\s+/g, " ").trim().slice(0, 180);
+  const code = err?.code || err?.statusCode || err?.status || "";
+  console.error("[Chance voice]", { stage, code: String(code || ""), message: raw });
+  if (/bucket not found|function|schema cache|does not exist/i.test(raw))
+    return `Voice messages are not switched on yet (${stage}${code ? " " + code : ""}: ${raw}).`;
+  if (/blocked/i.test(raw)) return `You cannot message this person (${stage}: ${raw}).`;
+  if (/ended/i.test(raw)) return `This group ended (${stage}: ${raw}).`;
+  return `Voice not sent (${stage}${code ? " " + code : ""}: ${raw}). Retry.`;
+}
 async function startVoice(isGroup) {
   if (voiceRec) return;
   const ctx = voiceContext(isGroup);
@@ -1557,7 +1573,7 @@ async function startVoice(isGroup) {
   const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
   voiceRec = {
     phase: "recording", ctx, recorder, stream, chunks: [],
-    mime: recorder.mimeType || mime || "audio/webm",
+    mime: normalizeVoiceMime(recorder.mimeType || mime),
     startedAt: Date.now(), elapsed: 0, timer: null,
     blob: null, url: null, duration: 0, error: "", cancelled: false,
     analyser: null, audioCtx: null,
@@ -1621,7 +1637,8 @@ function finishVoiceRecording() {
   v.stream?.getTracks().forEach(t => t.stop());
   v.audioCtx?.close().catch(() => {});
   if (v.cancelled) { voiceRec = null; render(); return; }
-  v.blob = new Blob(v.chunks, { type: v.mime.split(";")[0] });
+  v.mime = normalizeVoiceMime(v.mime);
+  v.blob = new Blob(v.chunks, { type: v.mime });
   v.duration = Math.max(1, Math.min(VOICE_MAX_SECONDS, Math.round(v.elapsed)));
   if (v.elapsed < 0.6 || !v.blob.size) {
     voiceRec = null; render();
@@ -1677,12 +1694,12 @@ async function sendVoice() {
   render();
   const ext = /mp4/.test(v.mime) ? "m4a" : /ogg/.test(v.mime) ? "ogg" : "webm";
   const path = `${v.ctx.type}/${v.ctx.id}/${state.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
-  let uploaded = false;
+  let uploaded = false, stage = "upload";
   try {
     const { error: upError } = await sb.storage.from("voice-messages")
-      .upload(path, v.blob, { contentType: v.mime.split(";")[0], upsert: false });
+      .upload(path, v.blob, { contentType: normalizeVoiceMime(v.mime), upsert: false });
     if (upError) throw upError;
-    uploaded = true;
+    uploaded = true; stage = "send";
     const rpc = v.ctx.type === "group" ? "send_group_voice" : "send_voice_message";
     const args = v.ctx.type === "group"
       ? { p_group_id: v.ctx.id, p_audio_path: path, p_duration_seconds: v.duration }
@@ -1712,11 +1729,7 @@ async function sendVoice() {
     if (uploaded) sb.storage.from("voice-messages").remove([path]).catch(() => {});
     if (!voiceRec) return;
     v.phase = "error";
-    v.error = /bucket not found|function|schema cache|does not exist/i.test(err?.message || "")
-      ? "Voice messages are not switched on yet."
-      : /blocked/i.test(err?.message || "") ? "You cannot message this person."
-      : /ended/i.test(err?.message || "") ? "This group ended."
-      : "Voice not sent. Check connection and retry.";
+    v.error = voiceErrorText(err, stage);
     render();
   }
 }
