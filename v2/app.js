@@ -1,7 +1,7 @@
 "use strict";
 /* Chance Version 2 — connected core.
    Real Supabase auth/profiles/swipe/likes/matches/chat.
-   Real Groups (supabase-004) + Places minimum. Voice = later stage.
+   Real Groups (supabase-004) + Places 175. Voice = later stage.
    Publishable key only — never a service_role key in frontend. */
 const SUPABASE_URL = "https://denkrcmpwsleqvxkqoog.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ZEkjRRrTvWLKOlVNOfDHlA_PfHOL8nh";
@@ -14,21 +14,73 @@ const INTENTIONS = ["Something real","Long-term","Dates","Short-term","New peopl
 const GROUP_PURPOSES = ["Drinks","Football","Coffee","Food","Cinema","Music","Gym","Walks","Other"];
 const GENDERS = ["Man","Woman","Other"];
 const LOOKING = ["Men","Women","Others"];
-const PLACES = [
-  ["Łazienki Park","Walk","Śródmieście","Quiet"],["Coffee Karma","Coffee","Śródmieście","Cozy"],
-  ["Hala Koszyki","Food","Śródmieście","Lively"],["Big Book Cafe","Book cafe","Mokotów","Quiet"],
-  ["Kinoteka","Cinema","Śródmieście","First date"],["BUW Library","Library","Powiśle","Quiet"],
-  ["Copernicus Science Centre","Activity","Powiśle","Fun"],["BUW Roof Garden","Gardens","Powiśle","Sunset"],
-  ["Ogród Saski","Gardens","Śródmieście","Walk"],["National Museum","Culture","Śródmieście","Rainy day"],
-  ["Wedel Chocolate Lounge","Dessert","Śródmieście","Romantic"],["Bar Studio","Drinks","Śródmieście","Lively"],
-  ["POLIN Museum","Culture","Muranów","Rainy day"],["Palace of Culture Terrace","Walk","Śródmieście","Sunset"],
-  ["Vistula Boulevards","Walk","Powiśle","Sunset"],["Elektrownia Powiśle","Food","Powiśle","Fun"],
-  ["Skaryszewski Park","Walk","Praga","Quiet"],["Mokotów Field","Walk","Mokotów","Active"],
-  ["Arena Futbolu","Football","Wola","Active"],["Catharsis Gaming","Computer gaming","Śródmieście","Fun"],
-  ["Złote Tarasy","Shopping","Śródmieście","Rainy day"],["Westfield Mokotów","Shopping","Mokotów","Rainy day"],
-  ["Westfield Arkadia","Shopping","Wola","Rainy day"],["Fabryka Norblina","Food","Wola","Lively"],
-].map(([name,kind,area,vibe]) => ({ name, kind, area, vibe }));
+let PLACES = [];
+let PLACE_PICKS = [];
+let placesLoadPromise = null;
+const placePhotoChunks = {};
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = src; el.onload = resolve; el.onerror = reject;
+    document.head.appendChild(el);
+  });
+}
+function ensurePlaces() {
+  if (PLACES.length) return Promise.resolve(PLACES);
+  if (!placesLoadPromise) placesLoadPromise = loadScriptOnce("places-data.js?v=7").then(() => {
+    PLACES = window.CHANCE_PLACES || [];
+    PLACE_PICKS = window.CHANCE_PLACE_PICKS || [];
+    if (state.view === "app" && state.tab === "groups" && state.groupsTab === "places") render();
+    return PLACES;
+  }).catch(err => { placesLoadPromise = null; throw err; });
+  return placesLoadPromise;
+}
+function ensurePlacePhotos(places) {
+  const kinds = [...new Set((places || []).map(x => x.kindKey).filter(Boolean))];
+  let changed = false;
+  kinds.forEach(kind => {
+    if (!placePhotoChunks[kind]) {
+      placePhotoChunks[kind] = loadScriptOnce(`places-photos-${kind}.js?v=7`)
+        .then(() => { changed = true; })
+        .catch(() => { delete placePhotoChunks[kind]; });
+    }
+  });
+  const pending = kinds.map(k => placePhotoChunks[k]).filter(Boolean);
+  if (pending.length) Promise.allSettled(pending).then(() => {
+    if (!changed) return;
+    if (document.querySelector(".place-card,.place-art-big,.picker-row,.place-bubble")) {
+      if ($("#sheet-root").innerHTML && state.sheetPlace) {
+        if ($("#place-send-confirm")) placeSendSheet(state.sheetPlace); else placeSheet(state.sheetPlace);
+      } else if (state.view === "app" || state.view === "chat" || state.view === "group-chat") render();
+    }
+  });
+}
+const placeByName = name => PLACES.find(x => x.name === name);
 const placePhoto = name => (window.CHANCE_PLACE_PHOTOS || {})[name] || "";
+const PLACE_VIBES = [["first","First date"],["quiet","Quiet"],["fun","Fun"],["romantic","Romantic"],["cozy","Cozy"],["lively","Lively"],["talk","Easy to talk"],["outdoors","Outdoors"],["indoors","Indoors"],["rainy","Rainy day"],["sunset","Sunset"],["active","Active"]];
+const PLACE_KINDS = ["Coffee","Book cafe","Library","Gardens","Walk","Food","Dessert","Drinks","Cinema","Culture","Activity","Football","Computer gaming","Shopping"];
+const placeBudgetLabel = b => ["Free","zł","złzł","złzłzł"][b] || "";
+const placeDurationLabel = d => ({quick:"Quick · under 1 hour",medium:"1–2 hours",long:"Half day"}[d] || d);
+function placeSearchText(p) {
+  return [p.name,p.short,p.kind,p.area,p.searchWords,(p.vibes||[]).join(" "),(p.tags||[]).join(" ")].join(" ");
+}
+function filteredPlaces() {
+  const q = state.placeQuery.trim();
+  const saved = savedPlaces();
+  const active = q || state.placeKinds.length || state.placeVibes.length ||
+    state.placeBudget !== "any" || state.placeDistance !== "any" ||
+    state.placeWhen !== "any" || state.placeDuration !== "any" || state.placeSavedOnly;
+  if (!active) return PLACE_PICKS.map(placeByName).filter(Boolean);
+  return PLACES.filter(p =>
+    (!state.placeKinds.length || state.placeKinds.includes(p.kind)) &&
+    (!state.placeVibes.length || state.placeVibes.every(v => (p.vibes||[]).includes(v))) &&
+    (state.placeBudget === "any" || p.budget === Number(state.placeBudget)) &&
+    (state.placeDistance === "any" || p.distance <= Number(state.placeDistance)) &&
+    (state.placeWhen === "any" || (p.when||[]).includes(state.placeWhen)) &&
+    (state.placeDuration === "any" || p.duration === state.placeDuration) &&
+    (!state.placeSavedOnly || saved.includes(p.name)) &&
+    searchMatch(placeSearchText(p), q));
+}
 
 const EXAMPLE_GROUPS = [
   ["Sunday football","Football","Mokotów","Sun 11:00","Open"],
@@ -76,7 +128,7 @@ const state = {
   filters: (() => { try { const f = JSON.parse(localStorage.getItem("chanceV2Filters3") || "null");
     if (f) return { ageMin: Number.isFinite(f.ageMin)?f.ageMin:null, ageMax: Number.isFinite(f.ageMax)?f.ageMax:null, verified: !!f.verified, interests: Array.isArray(f.interests)?f.interests.filter(x=>INTERESTS.includes(x)):[] }; } catch {}
     return { ageMin: null, ageMax: null, verified: false, interests: [] }; })(),
-  reg: null, crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeSavedOnly: false,
+  reg: null, crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: "any", placeDistance: "any", placeWhen: "any", placeDuration: "any", placeSavedOnly: false,
   likePhotoIdx: {}, busy: {}, sheetMatch: null, sheetPerson: null, sheetPhotoIdx: 0,
   sheetActions: "", sheetPlace: "", placeTarget: null, suppressClickUntil: 0,
   deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "",
@@ -106,7 +158,7 @@ function resetUserState() {
     groupMembers: [], groupChannel: null, matchesTab: "chats", deck: [], deckIdx: 0,
     photoIdx: 0, deckLoading: false, deckError: "", matches: [], likes: [],
     likesLoading: false, chat: null, messages: [], channel: null, reg: null,
-    crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeSavedOnly: false,
+    crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: "any", placeDistance: "any", placeWhen: "any", placeDuration: "any", placeSavedOnly: false,
     likePhotoIdx: {}, busy: {}, sheetMatch: null, sheetPerson: null, sheetActions: "",
     sheetPlace: "", placeTarget: null, uploadedPath: "",
   });
@@ -814,31 +866,31 @@ function viewGroups() {
   const head = `<main class="screen"><div class="topbar">${logo(true)}
     <button class="avatar-btn" data-act="open-settings" aria-label="Settings">${thumb(state.profile,"")}</button></div>${tabs}`;
   if (state.groupsTab === "places") {
-    const q = state.placeQuery.trim().toLowerCase();
-    const filtered = PLACES.filter(p =>
-      (!state.placeKinds.length || state.placeKinds.includes(p.kind)) &&
-      (!state.placeVibes.length || state.placeVibes.includes(p.vibe)));
+    if (!PLACES.length) {
+      ensurePlaces().catch(() => toast("Places could not load. Try again."));
+      return `${head}<div class="searchbar"><input id="place-search" placeholder="Football, gaming, shopping…" value="${esc(state.placeQuery)}" aria-label="Search places"></div>${skeletonCards(4)}</main>`;
+    }
     const saved = savedPlaces();
-    const list = (q || state.placeKinds.length || state.placeVibes.length || state.placeSavedOnly)
-      ? filtered.filter(p => (!state.placeSavedOnly || saved.includes(p.name)) &&
-          searchMatch([p.name,p.kind,p.area,p.vibe].join(" ").toLowerCase(), q))
-      : PLACES.slice(0, 8);
+    const list = filteredPlaces();
+    ensurePlacePhotos(list);
+    const filtersOn = state.placeKinds.length || state.placeVibes.length || state.placeBudget !== "any" || state.placeDistance !== "any" || state.placeWhen !== "any" || state.placeDuration !== "any";
     return `${head}
-      <div class="searchbar"><input id="place-search" placeholder="Search places" value="${esc(state.placeQuery)}">
+      <div class="searchbar"><input id="place-search" type="search" placeholder="Football, gaming, shopping…" value="${esc(state.placeQuery)}" aria-label="Search places" autocomplete="off" enterkeyhint="search">
       ${state.placeQuery ? `<button class="icon-btn" data-act="place-clear" aria-label="Clear search">✕</button>` : ""}
-      <button class="btn ghost small" data-act="place-filters">Filters${state.placeKinds.length||state.placeVibes.length?'<span class="badge-dot" style="position:static"></span>':""}</button>
+      <button class="btn ghost small" data-act="place-filters">Filters ⌄${filtersOn?'<span class="badge-dot" style="position:static"></span>':""}</button>
       <button class="btn ${state.placeSavedOnly ? "primary" : "ghost"} small" data-act="place-saved-toggle" aria-pressed="${state.placeSavedOnly}">Saved</button></div>
+      <p class="note places-area">Warsaw area</p>
       ${list.length ? `<div class="grid2 places-grid">${list.map(p => `
         <div class="card place-card">
-          <button class="place-open" data-act="place" data-name="${esc(p.name)}">
-          <span class="place-art">${placePhoto(p.name) ? `<img src="${esc(placePhoto(p.name))}" alt="" loading="lazy">` : ""}<span class="place-art-name">${esc(p.name)}</span></span>
+          <button class="place-open" data-act="place" data-name="${esc(p.name)}" aria-label="${esc(p.name)} — tap for details">
+          <span class="place-art">${placePhoto(p.name) ? `<img src="${esc(placePhoto(p.name))}" alt="${esc(p.alt || p.name)}" loading="lazy">` : ""}<span class="place-art-name">${esc(p.name)}</span></span>
           <span class="place-body"><span class="tag">${esc(p.kind)}</span>
-          <span>${esc(p.area)} · ${esc(p.vibe)}</span></span></button>
+          <span>${esc(p.area)} · about ${esc(p.distance)} km · ${esc(placeBudgetLabel(p.budget))}</span></span></button>
           <span class="place-card-actions">
-            <button class="btn ghost small" data-act="place-save" data-name="${esc(p.name)}" aria-pressed="${savedPlaces().includes(p.name)}" aria-label="${savedPlaces().includes(p.name)?"Remove":"Save"} ${esc(p.name)}">${savedPlaces().includes(p.name)?"Saved":"Save"}</button>
-            <button class="btn primary small" data-act="place" data-name="${esc(p.name)}" aria-label="Send ${esc(p.name)} to someone">Send to…</button>
+            <button class="btn ghost small" data-act="place-save" data-name="${esc(p.name)}" aria-pressed="${saved.includes(p.name)}" aria-label="${saved.includes(p.name)?"Remove":"Save"} ${esc(p.name)}">${saved.includes(p.name)?"Saved":"Save"}</button>
+            <button class="btn primary small" data-act="place-send-open" data-name="${esc(p.name)}" aria-label="Send ${esc(p.name)} to someone">Send to…</button>
           </span></div>`).join("")}</div>`
-      : `<div class="empty"><div class="big">${state.placeSavedOnly && !saved.length ? "No saved places yet" : "No places found"}</div><p class="note">${state.placeSavedOnly && !saved.length ? "Tap Save on a place." : "Try coffee, park, Praga…"}</p></div>`}
+      : `<div class="empty"><div class="big">${state.placeSavedOnly && !saved.length ? "No saved places yet" : "No places found"}</div><p class="note">${state.placeSavedOnly && !saved.length ? "Tap Save on a place." : "Try another word, or clear search and filters."}</p><button class="btn ghost small" data-act="place-clear-all">Clear all</button></div>`}
 </main>`;
   }
   const intro = `<div class="groups-intro"><div>
@@ -993,6 +1045,7 @@ function dateSeparator(iso, prevIso) {
   return `<div class="chat-date">${label}</div>`;
 }
 function placeBubbleInner(name) {
+  if (!PLACES.length) ensurePlaces().then(() => { const p=placeByName(name); if(p) ensurePlacePhotos([p]); }).catch(()=>{});
   const place = PLACES.find(x => x.name === name);
   if (!place) return "";
   const photo = placePhoto(place.name);
@@ -1006,6 +1059,7 @@ function viewGroupChat() {
   const msgsHtml = msgs.map(m => {
     const sep = dateSeparator(m.created_at, prev); prev = m.created_at;
     const knownPlace = m.kind === "place" && PLACES.some(x => x.name === m.place_name);
+    if (m.kind === "place" && !PLACES.length) ensurePlaces().then(()=>{const p=placeByName(m.place_name); if(p) ensurePlacePhotos([p]); if(state.view==="group-chat") render();}).catch(()=>{});
     return `${sep}<div class="bubble ${m.sender_id===state.user.id?"me":"them"}${knownPlace?" place-bubble":""}"
       data-msg-id="${esc(m.id)}" data-sender="${esc(m.sender_id)}" ${knownPlace ? `tabindex="0" data-act="place" data-name="${esc(m.place_name)}"` : ""}>
       ${m.sender_id!==state.user.id ? `<b class="bubble-name">${esc(groupMemberName(m.sender_id))}</b>` : ""}
@@ -1160,35 +1214,40 @@ async function decideRequest(groupId, userId, approve) {
   await loadGroups(); render();
 }
 function placePickerHtml(act) {
+  const picks = PLACE_PICKS.map(placeByName).filter(Boolean);
+  ensurePlacePhotos(picks);
   return `<div class="sheet-scroll"><h3>Date place</h3>
-    <div class="searchbar"><input id="picker-search" placeholder="Search places"></div>
-    <div id="picker-list">${PLACES.map((p,i) => `<button class="menu-row picker-row" data-act="${act}" data-name="${esc(p.name)}"
-      data-search="${esc([p.name,p.kind,p.area,p.vibe].join(" ").toLowerCase())}" ${i >= 8 ? "hidden" : ""}>
-      ${placePhoto(p.name) ? `<img class="picker-thumb" src="${esc(placePhoto(p.name))}" alt="">` : ""}
-      <span style="flex:1">${esc(p.name)}</span><span class="row-sub">${esc(p.kind)} · ${esc(p.area)}</span></button>`).join("")}</div>
+    <div class="searchbar"><input id="picker-search" type="search" placeholder="Football, gaming, shopping…" aria-label="Search places" autocomplete="off"></div>
+    <div id="picker-list">${picks.map(p => pickerRowHtml(act,p)).join("")}</div>
     <p class="note" id="picker-empty" hidden>No places found</p></div>
     <div class="sheet-foot"><button class="btn ghost" data-act="sheet-close">Cancel</button></div>`;
 }
-function bindPlacePicker() {
+function pickerRowHtml(act,p) {
+  return `<button class="menu-row picker-row" data-act="${act}" data-name="${esc(p.name)}">
+      ${placePhoto(p.name) ? `<img class="picker-thumb" src="${esc(placePhoto(p.name))}" alt="">` : `<span class="picker-thumb picker-thumb-empty"></span>`}
+      <span style="flex:1">${esc(p.name)}</span><span class="row-sub">${esc(p.kind)} · ${esc(p.area)}</span></button>`;
+}
+function bindPlacePicker(act) {
   const input = $("#picker-search"); if (!input) return;
   input.oninput = () => {
-    const q = input.value.trim().toLowerCase();
-    let shown = 0;
-    document.querySelectorAll(".picker-row").forEach((row, i) => {
-      const show = q ? searchMatch(row.dataset.search, q) : i < 8;
-      row.hidden = !show; if (show) shown++;
-    });
-    $("#picker-empty").hidden = shown > 0;
+    const q = input.value.trim();
+    const list = q ? PLACES.filter(p => searchMatch(placeSearchText(p), q)) : PLACE_PICKS.map(placeByName).filter(Boolean);
+    ensurePlacePhotos(list.slice(0,40));
+    $("#picker-list").innerHTML = list.map(p => pickerRowHtml(act,p)).join("");
+    $("#picker-empty").hidden = list.length > 0;
   };
 }
-function groupPlacePicker() {
-  openSheet(placePickerHtml("group-place-send"));
-  bindPlacePicker();
+async function openPlacePicker(act) {
+  openSheet(`<div class="sheet-scroll"><h3>Date place</h3>${skeletonCards(3)}</div>`);
+  try { await ensurePlaces(); } catch { closeSheet(); return toast("Places could not load. Try again."); }
+  openSheet(placePickerHtml(act));
+  bindPlacePicker(act);
 }
+function groupPlacePicker() { openPlacePicker("group-place-send"); }
 async function sendPlaceToGroup(groupId, name) {
   const p = PLACES.find(x => x.name === name); if (!p) return;
   const { error } = await sb.rpc("send_group_place", {
-    p_group_id: groupId, p_name: p.name, p_kind: p.kind, p_area: p.area, p_vibe: p.vibe });
+    p_group_id: groupId, p_name: p.name, p_kind: p.kind, p_area: p.area, p_vibe: (p.tags||[])[0] || p.kind });
   if (error) return toast(error.message || "Not sent.");
   closeSheet();
   const g = state.groups.find(x => x.id === groupId);
@@ -1385,6 +1444,7 @@ function viewChat() {
     const sep = dateSeparator(m.created_at, prev); prev = m.created_at;
     const place = /^📍 Date place: (.+)$/.exec(m.body || "");
     const knownPlace = place && PLACES.some(x => x.name === place[1]);
+    if (place && !PLACES.length) ensurePlaces().then(()=>{const p=placeByName(place[1]); if(p) ensurePlacePhotos([p]); if(state.view==="chat") render();}).catch(()=>{});
     return `${sep}<div class="bubble ${m.sender_id===state.user.id?"me":"them"}${knownPlace?" place-bubble":""}"
       data-msg-id="${esc(m.id)}" data-sender="${esc(m.sender_id)}"
       ${knownPlace ? `tabindex="0" data-act="place" data-name="${esc(place[1])}"` : ""}>
@@ -1657,17 +1717,24 @@ function reportSheet(p) {
   state.sheetPerson = p;
 }
 function placeSheet(name) {
-  const p = PLACES.find(x => x.name === name); if (!p) return;
+  if (!PLACES.length) { ensurePlaces().then(() => placeSheet(name)).catch(() => toast("Places could not load.")); return; }
+  const p = placeByName(name); if (!p) return;
+  ensurePlacePhotos([p]);
   state.sheetPlace = name;
-  openSheet(`<div class="place-art place-art-big">${placePhoto(p.name) ? `<img src="${esc(placePhoto(p.name))}" alt="">` : ""}<span class="place-art-name">${esc(p.name)}</span></div>
+  openSheet(`<div class="sheet-scroll"><div class="place-art place-art-big">${placePhoto(p.name) ? `<img src="${esc(placePhoto(p.name))}" alt="${esc(p.alt || p.name)}">` : ""}<span class="place-art-name">${esc(p.name)}</span></div>
     <h3>${esc(p.name)}</h3>
-    <p class="note" style="text-align:left">${esc(p.kind)} · ${esc(p.area)} · ${esc(p.vibe)}</p>
+    <p class="note" style="text-align:left">${esc(p.kind)} · ${esc(p.area)} area · about ${esc(p.distance)} km · ${esc(placeBudgetLabel(p.budget))} · ${esc(placeDurationLabel(p.duration))}</p>
+    <p class="place-why">${esc(p.why)}</p>
+    <div class="chips">${(p.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div></div>
+    <div class="sheet-foot place-sheet-foot">
     <button class="btn ghost" data-act="place-save" data-name="${esc(p.name)}">${savedPlaces().includes(p.name) ? "Remove saved" : "Save place"}</button>
     <button class="btn primary" data-act="place-send-open" data-name="${esc(p.name)}">Send to…</button>
-    <button class="btn ghost" data-act="sheet-close">Close</button>`);
+    <button class="btn ghost" data-act="sheet-close">Close</button></div>`);
 }
 function placeSendSheet(name) {
-  const p = PLACES.find(x => x.name === name); if (!p) return;
+  if (!PLACES.length) { ensurePlaces().then(() => placeSendSheet(name)).catch(() => toast("Places could not load.")); return; }
+  const p = placeByName(name); if (!p) return;
+  ensurePlacePhotos([p]);
   state.sheetPlace = name; state.placeTarget = null;
   const targets = state.matches.map(m =>
     `<button class="menu-row place-target" aria-pressed="false" data-act="place-target" data-type="match" data-id="${esc(m.matchId)}">
@@ -1687,7 +1754,9 @@ function placeSendSheet(name) {
 }
 const savedPlaces = () => {
   try { const v = JSON.parse(localStorage.getItem("chanceV2SavedPlaces") || "[]");
-    return Array.isArray(v) ? v : []; } catch { return []; }
+    if (!Array.isArray(v)) return [];
+    const alias = {"Kinoteka":"Kinoteka cinema","BUW Library":"BUW — University Library","Wedel Chocolate Lounge":"E. Wedel chocolate lounge","Catharsis Gaming":"Catharsis Gaming Club"};
+    return [...new Set(v.map(x => alias[x] || x))]; } catch { return []; }
 };
 async function sendPlace(matchId, name) {
   const m = state.matches.find(x => x.matchId === matchId); if (!m) return;
@@ -1720,22 +1789,29 @@ function chatMessageMenu(msgId, senderId) {
     <button class="btn ghost" data-act="sheet-close">Cancel</button>`);
 }
 function placeFiltersSheet() {
-  const kinds = [...new Set(PLACES.map(p => p.kind))];
-  const vibes = [...new Set(PLACES.map(p => p.vibe))];
   editState.p_kinds = [...state.placeKinds];
   editState.p_vibes = [...state.placeVibes];
-  openSheet(`<div class="sheet-scroll"><h3>Filters</h3>
-    <div class="group-label">Kind of date</div>${chipRow("p_kinds", kinds, state.placeKinds, true)}
-    <div class="group-label">Vibe</div>${chipRow("p_vibes", vibes, state.placeVibes, true)}</div>
+  editState.p_budget = state.placeBudget;
+  editState.p_distance = state.placeDistance;
+  editState.p_when = state.placeWhen;
+  editState.p_duration = state.placeDuration;
+  const single = (name, options, selected) => `<div class="chips">${options.map(([v,label]) =>
+    `<button type="button" class="chip${selected===v?" on":""}" data-chip="${name}" data-value="${esc(v)}" data-multi="false" aria-pressed="${selected===v}">${esc(label)}</button>`).join("")}</div>`;
+  openSheet(`<div class="sheet-scroll"><h3>Your choices</h3>
+    <div class="group-label">What kind of date?</div>${chipRow("p_kinds", PLACE_KINDS, state.placeKinds, true)}
+    <div class="group-label">Vibe</div><div class="chips">${PLACE_VIBES.map(([v,label]) =>
+      `<button type="button" class="chip${state.placeVibes.includes(v)?" on":""}" data-chip="p_vibes" data-value="${v}" data-multi="true" aria-pressed="${state.placeVibes.includes(v)}">${label}</button>`).join("")}</div>
+    <div class="group-label">Budget</div>${single("p_budget",[["any","Any price"],["0","Free"],["1","zł"],["2","złzł"],["3","złzłzł"]],state.placeBudget)}
+    <div class="group-label">Distance</div>${single("p_distance",[["any","Any distance"],["2","Within 2 km"],["3","Within 3 km"],["5","Within 5 km"]],state.placeDistance)}
+    <div class="group-label">When?</div>${single("p_when",[["any","Any time"],["morning","Morning"],["afternoon","Afternoon"],["evening","Evening"],["weekend","Weekend"]],state.placeWhen)}
+    <div class="group-label">How long?</div>${single("p_duration",[["any","Any length"],["quick","Quick · under 1 hour"],["medium","1–2 hours"],["long","Half day"]],state.placeDuration)}
+    </div>
     <div class="sheet-foot">
       <button class="btn ghost" data-act="place-filters-clear">Clear all</button>
       <button class="btn primary" data-act="place-filters-apply">Show places</button>
     </div>`);
 }
-function matchPlacePicker() {
-  openSheet(placePickerHtml("chat-place-send"));
-  bindPlacePicker();
-}
+function matchPlacePicker() { openPlacePicker("chat-place-send"); }
 
 /* ---------------- render + events ---------------- */
 function render() {
@@ -2152,12 +2228,24 @@ document.addEventListener("click", async e => {
     "place-filters-apply": () => {
       state.placeKinds = editState.p_kinds || [];
       state.placeVibes = editState.p_vibes || [];
+      state.placeBudget = editState.p_budget || "any";
+      state.placeDistance = editState.p_distance || "any";
+      state.placeWhen = editState.p_when || "any";
+      state.placeDuration = editState.p_duration || "any";
       closeSheet(); render();
     },
     "place-filters-clear": () => {
       editState.p_kinds = []; editState.p_vibes = [];
-      document.querySelectorAll('[data-chip="p_kinds"],[data-chip="p_vibes"]')
-        .forEach(c => c.classList.remove("on"));
+      editState.p_budget = "any"; editState.p_distance = "any";
+      editState.p_when = "any"; editState.p_duration = "any";
+      document.querySelectorAll('[data-chip^="p_"]')
+        .forEach(c => { const on = c.dataset.value === "any"; c.classList.toggle("on", on); c.setAttribute("aria-pressed", on); });
+    },
+    "place-clear-all": () => {
+      state.placeQuery = ""; state.placeKinds = []; state.placeVibes = [];
+      state.placeBudget = "any"; state.placeDistance = "any";
+      state.placeWhen = "any"; state.placeDuration = "any"; state.placeSavedOnly = false;
+      render();
     },
     "place-save": () => {
       const saved = savedPlaces(), i = saved.indexOf(el.dataset.name);

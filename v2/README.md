@@ -3,21 +3,22 @@
 New design from the visualization core, connected to the proven
 Supabase backend (project `denkrcmpwsleqvxkqoog`). Live:
 https://sarkorbekshamshiddinov.github.io/Chance2/v2/
-Chance2 root and `v1/` are untouched. SQL 003 and 004 have been run;
+Chance2 root and `v1/` are untouched. SQL 003, 004 and 005 have been run;
 the two-account test (discover / match / message) and real Groups
 create/join/chat test work.
 
 ## Files
 
 - `index.html` — shell, DM Sans / DM Serif Display, Supabase JS CDN,
-  cache-busted assets (`?v=5`)
+  cache-busted assets (`?v=7`)
 - `style.css` — peach/cream/terracotta, Light / Warm cocoa / True
   black, liquid-glass bars, phone-first + desktop layout
 - `app.js` — auth, 3-chapter registration, Swipe, Likes,
-  Matches/Chats, Settings/Edit Profile, real Groups, Places minimum
-- `places-data.js` — real Warsaw place photos for the current
-  24-place catalogue (optimized, embedded as data URIs because the
-  GitHub snapshot push is UTF-8 only)
+  Matches/Chats, Settings/Edit Profile, real Groups, Places 175
+- `places-data.js` — exact 175-place visualization catalogue
+  metadata, lazy-loaded only when Places/picker/chat place needs it
+- `places-photos-<kind>.js` — real Warsaw photos split by kind,
+  lazy-loaded per displayed section (WebP data URIs, UTF-8 push)
 - `supabase-003-v2-fields.sql` — profile fields, text-with-like,
   looking-for feed, Likes RPC, delete-match RPC. Already run.
 - `supabase-004-groups.sql` — real Groups tables/RLS/RPCs/realtime.
@@ -51,8 +52,10 @@ create/join/chat test work.
   stepper, Open/Private, Create unlocks when complete. Group chat
   realtime, info/members, admin remove member, Leave/Delete/Hide/
   Report, long-press actions, Date place only behind +.
-- Places: minimum 8 picks, search finds the rest of the current 24,
-  Kind/Vibe filters, Save and Saved list, real-photo detail,
+- Places: exact 175 visualization places (Coffee/Football/Shopping
+  20, Computer gaming 15, ten sections of 10), minimum 8 picks,
+  search finds the rest, Kind/Vibe/Budget zł/Distance/When/How long
+  filters with no numbers, Save and Saved list, real-photo detail,
   separate Send to chooser (Matches and My groups, explicit
   recipient and Send), sending stays in Places, shared place card
   in chat opens the same detail.
@@ -63,8 +66,6 @@ create/join/chat test work.
 
 ## Honest visualization gaps (next stages)
 
-- Places catalogue is 24, not 175; no budget/distance/when/how-long
-  place data or filters yet.
 - Voice messages, 5 languages, first-time hints, live-photo
   verification, notifications, feedback, snooze,
   prompts/music/lifestyle completion, upload slots/max-6/quality

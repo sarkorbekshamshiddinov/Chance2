@@ -739,3 +739,10 @@ button:active{transform:scale(.985)}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+/* Places 175 */
+.places-area{margin:2px 2px 12px;text-align:left}
+.place-why{line-height:1.55;margin:12px 0}
+.place-sheet-foot{flex-wrap:wrap}
+.place-sheet-foot .btn{flex:1 1 30%}
+.picker-thumb-empty{background:var(--peach-soft,#F6D9C8)}
