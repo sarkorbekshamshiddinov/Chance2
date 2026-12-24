@@ -2466,14 +2466,14 @@ function verificationStatus() {
 function verificationHtml() {
   const v = state.verification, status = verificationStatus();
   if (!v.loaded && !v.loading) loadVerification();
-  if (v.stage === "camera") return `<div class="verify-box">
-    <div class="big">Live photo</div><p class="note">${esc(v.pose)}</p>
+  if (v.stage === "camera") return `<div class="verify-box verify-stage">
+    <div class="big">Live photo</div><p class="note verify-pose">${esc(v.pose)}</p>
     <video id="verify-video" class="verify-video" autoplay playsinline muted aria-label="Live camera"></video>
     ${v.error ? `<p class="error">${esc(v.error)}</p>` : ""}
     <div class="crop-actions"><button class="btn ghost" data-act="verify-cancel">Cancel</button>
     <button class="btn primary" data-act="verify-capture">Take live photo</button></div></div>`;
-  if (v.stage === "preview") return `<div class="verify-box">
-    <div class="big">Check your live photo</div><p class="note">${esc(v.pose)}</p>
+  if (v.stage === "preview") return `<div class="verify-box verify-stage">
+    <div class="big">Check your live photo</div><p class="note verify-pose">${esc(v.pose)}</p>
     <img class="verify-video" src="${esc(v.url)}" alt="">
     ${v.error ? `<p class="error">${esc(v.error)}</p>` : ""}
     <div class="crop-actions"><button class="btn ghost" data-act="verify-retake">Retake</button>
@@ -2627,7 +2627,8 @@ function viewEdit() {
     title = "Verification";
     body = verificationHtml();
   }
-  return `<main class="reg">
+  const verifyStage = chapter === "verification" && ["camera","preview"].includes(state.verification.stage);
+  return `<main class="reg${verifyStage ? " reg-verify" : ""}">
     <button class="back" data-act="edit-chapters">← Edit Profile</button>
     <h2>${title}</h2>${body}
     <p class="error" id="e-error"></p>
