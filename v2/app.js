@@ -143,12 +143,20 @@ function applyTheme() {
 }
 applyTheme();
 function setViewportHeight() {
-  const h = window.visualViewport?.height || window.innerHeight;
-  document.documentElement.style.setProperty("--vvh", h + "px");
+  const vv = window.visualViewport;
+  const h = vv?.height || window.innerHeight;
+  const root = document.documentElement.style;
+  root.setProperty("--vvh", h + "px");
+  // iOS pans the visual viewport when the keyboard opens; fixed chat/sheets
+  // must follow offsetTop or the composer ends up at the top of the screen.
+  root.setProperty("--vvt", (vv?.offsetTop || 0) + "px");
+  document.body?.classList.toggle("kb-open", !!vv && h < window.innerHeight * 0.85);
 }
 setViewportHeight();
 window.addEventListener("resize", setViewportHeight);
+window.addEventListener("orientationchange", () => setTimeout(setViewportHeight, 60));
 window.visualViewport?.addEventListener("resize", setViewportHeight);
+window.visualViewport?.addEventListener("scroll", setViewportHeight);
 function resetUserState() {
   if (state.channel && sb) sb.removeChannel(state.channel);
   if (state.groupChannel && sb) sb.removeChannel(state.groupChannel);
@@ -1841,6 +1849,8 @@ function matchPlacePicker() { openPlacePicker("chat-place-send"); }
 
 /* ---------------- render + events ---------------- */
 function render() {
+  document.body.classList.toggle("chat-open", state.view === "chat" || state.view === "group-chat");
+  if (state.view === "chat" || state.view === "group-chat") setViewportHeight();
   const draftEl = $("#chat-input");
   const draft = draftEl ? draftEl.value : null;
   const hadFocus = draftEl && document.activeElement === draftEl;
@@ -1872,6 +1882,9 @@ function render() {
     if (draft) input.value = draft;
     const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px"; };
     input.addEventListener("input", grow); grow();
+    const settle = () => { setViewportHeight(); scrollChat(); };
+    input.addEventListener("focus", () => { setTimeout(settle, 60); setTimeout(settle, 320); });
+    input.addEventListener("blur", () => { setTimeout(setViewportHeight, 60); setTimeout(setViewportHeight, 320); });
     if (hadFocus) {
       input.focus();
       try { input.setSelectionRange(selStart, selEnd); } catch {}

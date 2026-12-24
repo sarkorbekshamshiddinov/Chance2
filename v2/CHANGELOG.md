@@ -6,3 +6,5 @@ Places Send nowrap; Places load error retry; photo chunk failure guard; delete-a
 ## ?v=5 — editorial design + button audit.
 ## ?v=9 — 2026-12-24
 Swipe permission fix: swipe_profile RPC preferred, insert/update-columns fallback; supabase-007 prepared.
+## ?v=10 — 2026-12-24
+iPhone chat keyboard fix: chat fixed to visual viewport (offsetTop tracked), body scroll lock in chat, composer pinned above keyboard, sheets follow visual viewport.

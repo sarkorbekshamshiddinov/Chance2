@@ -748,3 +748,18 @@ button:active{transform:scale(.985)}
 .picker-thumb-empty{background:var(--peach-soft,#F6D9C8)}
 
 .place-card-actions .btn{white-space:nowrap;padding-left:10px;padding-right:10px}.place-card-actions .btn.primary{flex:1.25}.place-card-actions .btn.ghost{flex:.85}
+
+/* iPhone chat keyboard fix (?v=10): anchor chat to the visual viewport.
+   iOS pans/scrolls the document to reveal the focused composer; in-flow
+   height:var(--vvh) let header+messages scroll off and left the composer
+   at the top above a black void. Fixed + offsetTop + body scroll lock
+   keeps header visible, messages scrolling in the middle, composer
+   pinned directly above the keyboard. */
+body.chat-open{overflow:hidden;position:fixed;inset:0;width:100%;overscroll-behavior:none}
+.chat{position:fixed;top:var(--vvt,0px);left:50%;transform:translateX(-50%);
+  width:min(860px,100%);height:100dvh;height:var(--vvh,100dvh);z-index:20}
+.chat-msgs{flex:1 1 auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.chat-head,.composer{flex:none}
+.composer textarea{font-size:16px}
+body.kb-open .composer{margin-bottom:10px}
+.sheet-back{top:var(--vvt,0px);height:100dvh;height:var(--vvh,100dvh);bottom:auto}
