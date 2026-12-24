@@ -2299,7 +2299,7 @@ function viewSettings() {
         ? `<p class="note" style="text-align:left">Snoozed until ${esc(until)}. Chats and groups still work.</p>
            <button class="btn primary" data-act="snooze-wake">Wake up now</button>`
         : `<p class="note" style="text-align:left">Hide from Swipe and Likes for a while. Chats and groups still work.</p>
-           <div class="chips">${choice(1,"1 day")}${choice(3,"3 days")}${choice(7,"1 week")}${choice(30,"1 month")}</div>
+           <div class="chips snooze-choices">${choice(1,"1 day")}${choice(3,"3 days")}${choice(7,"1 week")}${choice(30,"1 month")}</div>
            <button class="btn primary" data-act="snooze-confirm" ${state.snoozeChoice?"":"disabled"}>Snooze</button>`}
       ${state.settingsFieldsMissing ? `<p class="note" style="text-align:left">Snooze is finishing setup.</p>` : ""}
     </div>
@@ -3335,7 +3335,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v20" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v21" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
