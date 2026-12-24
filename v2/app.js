@@ -146,6 +146,8 @@ const state = {
   settingsPanel: false, settingsSection: null, settingsFieldsMissing: false,
   feedbackDraft: { category: "", message: "", contact: "" }, feedbackSent: false,
   snoozeChoice: null, blockedProfiles: null,
+  notifyChannel: null, notifyDots: { matches:false, groups:false, likes:false },
+  pushStatus: "unknown", pushBusy: false,
   verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "", chatDraft: "",
 };
@@ -175,6 +177,7 @@ function resetUserState() {
   removeHint(); cleanupVerification(); cleanupVoice(); stopVoicePlayer(); signedVoiceUrls.clear();
   if (state.channel && sb) sb.removeChannel(state.channel);
   if (state.groupChannel && sb) sb.removeChannel(state.groupChannel);
+  stopNotifyChannel();
   Object.assign(state, {
     user: null, profile: null, migrationMissing: false, loadError: "",
     tab: "home", groupsTab: "explore", groups: [], groupsLoading: false,
@@ -189,6 +192,7 @@ function resetUserState() {
     settingsPanel: false, settingsSection: null, settingsFieldsMissing: false,
     feedbackDraft: { category: "", message: "", contact: "" }, feedbackSent: false,
     snoozeChoice: null, blockedProfiles: null,
+    notifyDots: { matches:false, groups:false, likes:false }, pushStatus: "unknown", pushBusy: false,
   verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   });
   state.blockedIds = new Set(); signedPhotoCache.clear();
@@ -356,6 +360,7 @@ async function onSession(session, event) {
   }
   render();
   if (state.view === "app") { loadDeck(); loadMatches(); loadLikes(); loadGroups(); }
+  if (state.user && profileComplete(state.profile)) startNotifyChannel();
 }
 if (sb) sb.auth.onAuthStateChange((event, session) => { if (booted) onSession(session, event); });
 (async () => {
@@ -963,7 +968,7 @@ function bottomBar() {
        <span class="ic">${icon}</span>${label}${dot?'<span class="badge-dot"></span>':""}</button>`;
   const svg = p => `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
   const activeIndex = ["home","groups","matches"].indexOf(state.tab);
-  return `<nav class="bottombar" style="--active-index:${activeIndex}"><span class="bottombar-indicator" aria-hidden="true"></span>${item("home",svg('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>'),"Home")}${item("groups",svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><circle cx="17.5" cy="9" r="2.8"/><path d="M16 15.2c2.8.2 4.8 1.7 5.5 4.8"/>'),"Groups", state.joinRequests.length>0)}${item("matches",svg('<path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.7 5.2 4.5 8 4.5c1.7 0 3.2.9 4 2.2.8-1.3 2.3-2.2 4-2.2 2.8 0 5 2.2 5 5.1 0 3.7-3 6.9-9 10.9z"/>'),"Matches", state.likes.length>0)}</nav>`;
+  return `<nav class="bottombar" style="--active-index:${activeIndex}"><span class="bottombar-indicator" aria-hidden="true"></span>${item("home",svg('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>'),"Home")}${item("groups",svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><circle cx="17.5" cy="9" r="2.8"/><path d="M16 15.2c2.8.2 4.8 1.7 5.5 4.8"/>'),"Groups", state.joinRequests.length>0 || state.notifyDots.groups)}${item("matches",svg('<path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.7 5.2 4.5 8 4.5c1.7 0 3.2.9 4 2.2.8-1.3 2.3-2.2 4-2.2 2.8 0 5 2.2 5 5.1 0 3.7-3 6.9-9 10.9z"/>'),"Matches", state.likes.length>0 || state.notifyDots.matches || state.notifyDots.likes)}</nav>`;
 }
 function setupBanner() {
   return state.migrationMissing
@@ -1227,7 +1232,7 @@ function purposeMatches(interests, purpose) {
 function viewGroups() {
   const tabs = `<div class="subtabs">
     <button data-act="groups-tab" data-tab="explore" class="${state.groupsTab==="explore"?"on":""}" ${state.groupsTab==="explore"?'aria-current="page"':""}>Explore</button>
-    <button data-act="groups-tab" data-tab="mine" class="${state.groupsTab==="mine"?"on":""}" ${state.groupsTab==="mine"?'aria-current="page"':""}>My groups${state.joinRequests.length ? '<span class="badge-dot"></span>' : ""}</button>
+    <button data-act="groups-tab" data-tab="mine" class="${state.groupsTab==="mine"?"on":""}" ${state.groupsTab==="mine"?'aria-current="page"':""}>My groups${state.joinRequests.length || state.notifyDots.groups ? '<span class="badge-dot"></span>' : ""}</button>
     <button data-act="groups-tab" data-tab="places" class="${state.groupsTab==="places"?"on":""}" ${state.groupsTab==="places"?'aria-current="page"':""}>Places</button></div>`;
   const head = `<main class="screen"><div class="topbar">${logo(true)}
     <button class="avatar-btn" data-act="open-settings" aria-label="Settings">${thumb(state.profile,"")}</button></div>${tabs}`;
@@ -1694,8 +1699,8 @@ function viewMatches() {
     <h2 class="page">${state.matchesTab==="likes"?"Likes":"Chats"}${state.matchesTab==="likes"?' <span class="tag">Free</span>':""}</h2>
     ${state.matchesTab==="chats" && state.likes.length ? `<button class="likes-banner" data-act="go-likes">New likes ›</button>` : ""}
     <div class="subtabs">
-      <button data-act="matches-tab" data-tab="chats" class="${state.matchesTab==="chats"?"on":""}" ${state.matchesTab==="chats"?'aria-current="page"':""}>Chats</button>
-      <button data-act="matches-tab" data-tab="likes" class="${state.matchesTab==="likes"?"on":""}" ${state.matchesTab==="likes"?'aria-current="page"':""}>Likes</button>
+      <button data-act="matches-tab" data-tab="chats" class="${state.matchesTab==="chats"?"on":""}" ${state.matchesTab==="chats"?'aria-current="page"':""}>Chats${state.notifyDots.matches?'<span class="badge-dot"></span>':""}</button>
+      <button data-act="matches-tab" data-tab="likes" class="${state.matchesTab==="likes"?"on":""}" ${state.matchesTab==="likes"?'aria-current="page"':""}>Likes${state.notifyDots.likes?'<span class="badge-dot"></span>':""}</button>
     </div>${setupBanner()}`;
   if (state.matchesTab === "likes") {
     if (state.likesLoading) return `${head}${skeletonCards(4)}</main>`;
@@ -2269,6 +2274,241 @@ function notifyPrefs() {
     if (v) return { matches: v.matches !== false, groups: v.groups !== false, likes: v.likes !== false }; } catch {}
   return { matches: true, groups: true, likes: true };
 }
+
+/* ---------------- Stage 11 notifications ----------------
+   In-app realtime toasts + dot badges, explicit browser permission,
+   PWA service worker, Web Push subscription (SQL017). Push sending
+   needs VAPID keys + send-push Edge Function (NOTIFICATIONS.md);
+   until then the UI says setup is finishing — never fake "push on". */
+const notifySeen = new Set();
+function notifyOnce(key) {
+  if (notifySeen.has(key)) return false;
+  notifySeen.add(key);
+  if (notifySeen.size > 300) notifySeen.delete(notifySeen.values().next().value);
+  return true;
+}
+function showNotifyToast(category, title, body, target, id) {
+  if (!notifyPrefs()[category]) return;
+  const root = $("#notify-root"); if (!root) return;
+  const el = document.createElement("div");
+  el.className = "notify-toast";
+  el.innerHTML = `<button class="notify-main" data-act="notify-open" data-target="${esc(target)}" data-id="${esc(id || "")}">
+      <b></b><span></span></button>
+    <button class="icon-btn notify-x" data-act="notify-close" aria-label="Close">✕</button>`;
+  el.querySelector("b").textContent = title;
+  el.querySelector("span").textContent = body;
+  root.appendChild(el);
+  while (root.children.length > 3) root.firstElementChild.remove();
+  setTimeout(() => el.remove(), 6500);
+  browserNotify(category, title, body, target);
+}
+async function browserNotify(category, title, body, target) {
+  // System notification only when tab hidden + permission explicitly granted.
+  if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+  try {
+    const reg = await navigator.serviceWorker?.ready;
+    if (reg?.showNotification) await reg.showNotification(title, {
+      body, icon: "icon.svg", badge: "icon.svg",
+      tag: "chance-" + category, data: { url: "./#" + target } });
+  } catch {}
+}
+function openNotifyTarget(target, id) {
+  document.querySelectorAll(".notify-toast").forEach(x => x.remove());
+  state.settingsPanel = false; state.settingsSection = null;
+  if (target === "chat" && id) {
+    const m = state.matches.find(x => x.matchId === id || (x.matchIds || []).includes(id));
+    state.notifyDots.matches = false;
+    if (m) return openChat(m);
+    state.view = "app"; state.tab = "matches"; state.matchesTab = "chats"; render(); loadMatches(); return;
+  }
+  if (target === "group" && id) {
+    state.notifyDots.groups = false;
+    const g = state.groups.find(x => x.id === id);
+    if (g && g.my_status === "joined") return openGroupChat(g);
+    state.view = "app"; state.tab = "groups"; state.groupsTab = "mine"; render(); loadGroups(); return;
+  }
+  if (target === "likes") { state.notifyDots.likes = false; state.view = "app"; state.tab = "matches"; state.matchesTab = "likes"; render(); loadLikes(); return; }
+  if (target === "groups") { state.notifyDots.groups = false; state.view = "app"; state.tab = "groups"; state.groupsTab = "mine"; render(); loadGroups(); return; }
+  state.notifyDots.matches = false; state.view = "app"; state.tab = "matches"; state.matchesTab = "chats"; render(); loadMatches(); loadLikes();
+}
+function personName(id) {
+  return state.matches.find(m => m.person?.id === id)?.person?.first_name
+    || state.likes.find(p => p.id === id)?.first_name || "";
+}
+function startNotifyChannel() {
+  if (!sb || !state.user || state.notifyChannel) return;
+  const uid = state.user.id;
+  state.notifyChannel = sb.channel("chance-v2-notify-" + uid)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, ({ new: m }) => {
+      if (!m || m.sender_id === uid || state.blockedIds.has(m.sender_id)) return;
+      if (state.view === "chat" && (state.chat?.matchIds || [state.chat?.matchId]).includes(m.match_id)) return;
+      if (!notifyOnce("msg:" + m.id)) return;
+      state.notifyDots.matches = true; loadMatches();
+      const name = personName(m.sender_id);
+      showNotifyToast("matches", name ? tr("New message from {name}").replace("{name}", name) : tr("New message"),
+        tr("Open Chats to reply."), "chat", m.match_id);
+      if (state.view === "app") render();
+    })
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "group_messages" }, ({ new: m }) => {
+      if (!m || m.sender_id === uid || state.blockedIds.has(m.sender_id)) return;
+      if (state.view === "group-chat" && state.groupChat?.id === m.group_id) return;
+      if (!notifyOnce("gmsg:" + m.id)) return;
+      state.notifyDots.groups = true;
+      const g = state.groups.find(x => x.id === m.group_id);
+      showNotifyToast("groups", g ? tr("New message in {name}").replace("{name}", g.name) : tr("New group message"),
+        tr("Open My groups to reply."), "group", m.group_id);
+      if (state.view === "app") render();
+    })
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "matches" }, ({ new: m }) => {
+      if (!m || (m.user_a !== uid && m.user_b !== uid)) return;
+      if (!notifyOnce("match:" + m.id)) return;
+      state.notifyDots.matches = true; loadMatches(); loadLikes();
+      showNotifyToast("matches", tr("It's a match!"), tr("Say hello in Chats."), "chat", m.id);
+      if (state.view === "app") render();
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "user_likes" }, ({ new: m }) => {
+      if (!m || m.liked_id !== uid || m.is_like !== true || m.liker_id === uid) return;
+      if (!notifyOnce("like:" + m.liker_id + ":" + (m.created_at || m.id || ""))) return;
+      state.notifyDots.likes = true; loadLikes();
+      showNotifyToast("likes", tr("Someone liked you"), tr("See them in Likes — free."), "likes", "");
+      if (state.view === "app") render();
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "group_members" }, async ({ new: m, old: o }) => {
+      if (!m) return;
+      if (m.user_id === uid && m.status === "joined" && o?.status === "requested") {
+        if (!notifyOnce("joined:" + m.group_id)) return;
+        state.notifyDots.groups = true; await loadGroups();
+        const g = state.groups.find(x => x.id === m.group_id);
+        showNotifyToast("groups", tr("Request approved"),
+          g ? tr("You joined {name}.").replace("{name}", g.name) : tr("Open My groups."), "group", m.group_id);
+        if (state.view === "app") render();
+        return;
+      }
+      if (m.status !== "requested" || m.user_id === uid) return;
+      await loadGroups();
+      const mine = state.groups.some(g => g.id === m.group_id && g.my_role === "admin" && g.my_status === "joined");
+      if (!mine || !notifyOnce("joinreq:" + m.group_id + ":" + m.user_id)) return;
+      state.notifyDots.groups = true;
+      const g = state.groups.find(x => x.id === m.group_id);
+      showNotifyToast("groups", tr("New join request"),
+        g ? tr("Someone wants to join {name}.").replace("{name}", g.name) : tr("Open My groups."), "groups", "");
+      if (state.view === "app") render();
+    })
+    .subscribe();
+}
+function stopNotifyChannel() {
+  if (state.notifyChannel && sb) sb.removeChannel(state.notifyChannel);
+  state.notifyChannel = null;
+  document.querySelectorAll(".notify-toast").forEach(x => x.remove());
+}
+/* PWA + Web Push */
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent || "");
+const isInstalled = () => window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const vapidPublicKey = () => (window.CHANCE_PUSH_CONFIG?.vapidPublicKey || "").trim();
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
+  navigator.serviceWorker.register("sw.js").then(() => refreshPushStatus()).catch(() => {});
+}
+async function refreshPushStatus() {
+  if (isIos() && !isInstalled()) state.pushStatus = "ios-install";
+  else if (!pushSupported()) state.pushStatus = "unsupported";
+  else if (Notification.permission === "denied") state.pushStatus = "denied";
+  else if (Notification.permission !== "granted") state.pushStatus = "default";
+  else {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      state.pushStatus = sub ? "subscribed" : (vapidPublicKey() ? "granted" : "setup");
+    } catch { state.pushStatus = vapidPublicKey() ? "granted" : "setup"; }
+  }
+  if (state.settingsPanel && state.settingsSection === "notifications") render();
+}
+function pushSettingsHtml() {
+  const st = state.pushStatus;
+  if (st === "unknown") refreshPushStatus();
+  const note = text => `<p class="note" style="text-align:left">${text}</p>`;
+  if (st === "ios-install") return note("On iPhone, add Chance to your Home Screen first: Share → Add to Home Screen, then enable notifications there.");
+  if (st === "unsupported") return note("Notifications are not supported in this browser. In-app alerts still work.");
+  if (st === "denied") return note("Notifications are blocked in browser settings. Allow them there, then come back.");
+  if (st === "subscribed") return `${note("Push notifications are on for this device.")}
+    <button class="btn ghost" data-act="notify-disable" ${state.pushBusy ? "disabled" : ""}>Turn off on this device</button>`;
+  if (st === "setup") return note("Browser allowed. Push setup is finishing.");
+  return `<button class="btn primary" data-act="notify-enable" ${state.pushBusy ? "disabled" : ""}>Enable notifications</button>
+    ${note("Matches, messages, groups and likes — only what you switch on above.")}`;
+}
+const urlBase64ToUint8Array = base64 => {
+  const padding = "=".repeat((4 - base64.length % 4) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+};
+async function savePushSubscription(sub) {
+  const j = sub.toJSON(); const prefs = notifyPrefs();
+  const { error } = await sb.from("push_subscriptions").upsert({
+    user_id: state.user.id, endpoint: j.endpoint,
+    p256dh: j.keys?.p256dh, auth: j.keys?.auth,
+    notify_matches: prefs.matches, notify_groups: prefs.groups, notify_likes: prefs.likes,
+    user_agent: (navigator.userAgent || "").slice(0, 512),
+    updated_at: new Date().toISOString(), last_seen_at: new Date().toISOString(),
+  }, { onConflict: "endpoint" });
+  return error;
+}
+async function syncPushPrefs() {
+  if (!state.user || state.pushStatus !== "subscribed") return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) await savePushSubscription(sub);
+  } catch {}
+}
+async function enableNotifications() {
+  if (state.pushBusy) return;
+  if (isIos() && !isInstalled()) { state.pushStatus = "ios-install"; render(); return; }
+  if (!pushSupported()) { state.pushStatus = "unsupported"; render(); return; }
+  state.pushBusy = true; render();
+  try {
+    const permission = await Notification.requestPermission(); // explicit tap only
+    if (permission !== "granted") {
+      state.pushStatus = permission === "denied" ? "denied" : "default";
+      toast("Notifications not enabled.");
+      return;
+    }
+    if (!vapidPublicKey()) { state.pushStatus = "setup"; toast("Browser allowed. Push setup is finishing."); return; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapidPublicKey()) });
+    const error = await savePushSubscription(sub);
+    if (error) {
+      state.pushStatus = "setup";
+      toast(/push_subscriptions|relation|schema cache|does not exist/i.test(error.message || "")
+        ? "Push setup is finishing." : (error.message || "Push setup is finishing."));
+      return;
+    }
+    state.pushStatus = "subscribed";
+    toast("Push notifications are on for this device.");
+  } catch {
+    toast("Notifications could not be enabled.");
+  } finally { state.pushBusy = false; render(); }
+}
+async function disableNotifications() {
+  if (state.pushBusy) return;
+  state.pushBusy = true; render();
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      await sb.from("push_subscriptions").delete().eq("endpoint", sub.endpoint).eq("user_id", state.user.id);
+      await sub.unsubscribe().catch(() => {});
+    }
+    state.pushStatus = "granted";
+    toast("Push turned off on this device.");
+  } catch { toast("Could not turn off push."); }
+  finally { state.pushBusy = false; render(); }
+}
+registerServiceWorker();
+
 function captureFeedback() {
   if ($("#fb-message")) state.feedbackDraft.message = $("#fb-message").value;
   if ($("#fb-contact")) state.feedbackDraft.contact = $("#fb-contact").value;
@@ -2307,7 +2547,8 @@ function settingsPanelHtml() {
         ${sectionRow("notifications","Notifications")}
         ${sec==="notifications" ? `<div class="settings-section">
           ${notifyRow("matches","Matches")}${notifyRow("groups","Groups")}${notifyRow("likes","Likes")}
-          <p class="note" style="text-align:left">Saved on this device. Push notifications come later.</p></div>` : ""}
+          ${pushSettingsHtml()}
+          <p class="note" style="text-align:left">Saved on this device.</p></div>` : ""}
         ${sectionRow("feedback","Feedback")}
         ${sec==="feedback" ? `<div class="settings-section">${state.feedbackSent
           ? `<p class="note" style="text-align:left">Feedback sent. Thank you.</p>
@@ -3568,11 +3809,14 @@ document.addEventListener("click", async e => {
       if (state.reg.chapter < 3) { state.reg.chapter++; render(); }
       else finishRegistration(el);
     },
-    "tab": () => { state.tab = el.dataset.tab; state.view = "app"; render();
+    "tab": () => { state.tab = el.dataset.tab; state.view = "app";
+      if (state.tab === "groups") state.notifyDots.groups = false;
+      if (state.tab === "matches") { if (state.matchesTab === "likes") state.notifyDots.likes = false; else state.notifyDots.matches = false; }
+      render();
       if (state.tab === "home") loadDeck();
       if (state.tab === "matches") { loadMatches(); loadLikes(); }
       if (state.tab === "groups") loadGroups(); },
-    "groups-tab": () => { state.groupsTab = el.dataset.tab; render();
+    "groups-tab": () => { state.groupsTab = el.dataset.tab; if (state.groupsTab === "mine") state.notifyDots.groups = false; render();
       if (state.groupsTab !== "places") loadGroups(); },
     "group-date": () => { state.groupDate = el.dataset.value; render(); },
     "groups-retry": () => loadGroups(),
@@ -3689,14 +3933,18 @@ document.addEventListener("click", async e => {
       if (error) return toast(error.message || "Report not sent.");
       closeSheet(); toast("Report sent. Thank you.");
     },
-    "matches-tab": () => { state.matchesTab = el.dataset.tab; render(); loadLikes(); },
+    "matches-tab": () => { state.matchesTab = el.dataset.tab; if (state.matchesTab === "likes") state.notifyDots.likes = false; else state.notifyDots.matches = false; render(); loadLikes(); },
     "open-settings": () => { state.settingsPanel = true; render(); },
     "settings-close": () => { captureFeedback(); state.settingsPanel = false; state.settingsSection = null; render(); },
     "settings-panel-back": () => { if (e.target === el) { captureFeedback(); state.settingsPanel = false; state.settingsSection = null; render(); } },
     "settings-section": () => { captureFeedback();
       state.settingsSection = state.settingsSection === el.dataset.value ? null : el.dataset.value; render(); },
     "notify-toggle": () => { const prefs = notifyPrefs(); prefs[el.dataset.value] = !prefs[el.dataset.value];
-      localStorage.setItem("chanceV2Notify", JSON.stringify(prefs)); render(); },
+      localStorage.setItem("chanceV2Notify", JSON.stringify(prefs)); syncPushPrefs(); render(); },
+    "notify-enable": () => enableNotifications(),
+    "notify-disable": () => disableNotifications(),
+    "notify-open": () => openNotifyTarget(el.dataset.target, el.dataset.id),
+    "notify-close": () => { el.closest(".notify-toast")?.remove(); },
     "feedback-cat": () => { captureFeedback(); state.feedbackDraft.category = el.dataset.value; render(); },
     "feedback-again": () => { state.feedbackSent = false; render(); },
     "feedback-send": async () => {
@@ -3707,7 +3955,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v23" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v27" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -3942,7 +4190,7 @@ document.addEventListener("click", async e => {
     "sheet-block": () => blockPerson(state.sheetPerson, () => render()),
     "sheet-report": () => reportSheet(state.sheetPerson),
     "report-reason": () => reportPerson(state.sheetPerson, el.dataset.value),
-    "go-likes": () => { state.tab = "matches"; state.matchesTab = "likes"; state.view = "app"; render(); loadLikes(); },
+    "go-likes": () => { state.tab = "matches"; state.matchesTab = "likes"; state.notifyDots.likes = false; state.view = "app"; render(); loadLikes(); },
     "group-example": () => {
       const g = EXAMPLE_GROUPS.find(x => x.name === el.dataset.name); if (!g) return;
       openSheet(`<h3>${esc(g.name)}</h3>
