@@ -205,15 +205,15 @@ function profileComplete(p) {
   return !!(p.first_name && p.age && p.gender && (p.looking_for||[]).length &&
             p.location && p.intention && (p.interests||[]).length && p.avatar_url);
 }
-const PROFILE_COLS = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work,headline,education,languages,height_cm,show_height,show_star,prompts,summary_text,summary_visible,snoozed_until,show_profile";
-const PROFILE_COLS_EDIT = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work,headline,education,languages,height_cm,show_height,show_star,prompts,summary_text,summary_visible";
-const PROFILE_COLS_V2 = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work";
-const PROFILE_COLS_OLD = "id,first_name,age,location,avatar_url,bio,interests,is_visible";
+const PROFILE_COLS = "id,first_name,age,location,avatar_url,bio,interests,gender,looking_for,intention,verified,studies_work,headline,education,languages,height_cm,show_height,show_star,prompts,summary_text,summary_visible,snoozed_until";
+const PROFILE_COLS_EDIT = "id,first_name,age,location,avatar_url,bio,interests,gender,looking_for,intention,verified,studies_work,headline,education,languages,height_cm,show_height,show_star,prompts,summary_text,summary_visible";
+const PROFILE_COLS_V2 = "id,first_name,age,location,avatar_url,bio,interests,gender,looking_for,intention,verified,studies_work";
+const PROFILE_COLS_OLD = "id,first_name,age,location,avatar_url,bio,interests";
 async function loadProfile() {
   state.migrationMissing = false; state.editFieldsMissing = false; state.settingsFieldsMissing = false;
   let { data, error } = await sb.from("profiles").select(PROFILE_COLS).eq("id", state.user.id).maybeSingle();
   if (error && /column|schema cache/i.test(error.message || "")) {
-    // SQL013 not run yet: snooze/show_profile columns missing, rest works.
+    // SQL013 not run yet: snooze column missing, rest works.
     state.settingsFieldsMissing = true;
     ({ data, error } = await sb.from("profiles").select(PROFILE_COLS_EDIT).eq("id", state.user.id).maybeSingle());
   }
@@ -874,7 +874,7 @@ async function finishRegistration(btn) {
       date_of_birth: r.date_of_birth, gender: r.gender, looking_for: r.looking_for,
       location: r.location, intention: r.intention, interests: r.interests,
       bio: r.bio || null, studies_work: r.studies_work || null,
-      avatar_url: avatar, is_visible: true, last_active_at: new Date().toISOString(),
+      avatar_url: avatar, last_active_at: new Date().toISOString(),
     };
     const { error } = await sb.from("profiles").upsert(fields, { onConflict: "id" });
     if (error) {
@@ -972,7 +972,7 @@ function viewSwipe() {
     <p class="note">You've seen everyone nearby for now. New connections are worth waiting for.</p>
     ${snoozeActive() ? `<p class="note">You are snoozed. Chats and groups still work.</p>
       <button class="btn ghost empty-primary" data-act="snooze-wake">Wake up now</button>`
-      : !profileShown() ? `<p class="note">You are hidden from Swipe.</p>` : ""}
+      : ""}
     ${state.likes.length
       ? `<button class="btn primary empty-primary" data-act="go-likes">Check Likes</button>`
       : `<button class="btn primary empty-primary" data-act="retry-deck">Refresh</button>`}
@@ -2204,7 +2204,6 @@ async function deleteChat() {
 /* ---------------- Settings panel / Account / Edit ---------------- */
 const snoozeActive = () => !!(state.profile?.snoozed_until
   && new Date(state.profile.snoozed_until) > new Date());
-const profileShown = () => (state.profile?.show_profile ?? state.profile?.is_visible) !== false;
 function notifyPrefs() {
   try { const v = JSON.parse(localStorage.getItem("chanceV2Notify") || "null");
     if (v) return { matches: v.matches !== false, groups: v.groups !== false, likes: v.likes !== false }; } catch {}
@@ -2292,9 +2291,7 @@ function viewSettings() {
     <h2 class="account-title">Account Settings</h2>
     ${setupBanner()}
     <div class="card">
-      <div class="switch-row"><span>Show me in Swipe</span>
-        <button class="switch${profileShown()?" on":""}" data-act="visibility" aria-label="Show me in Swipe" aria-pressed="${profileShown()}"><i></i></button></div>
-      <div class="group-label" style="margin-top:14px">Snooze</div>
+      <div class="group-label">Snooze</div>
       ${snoozed
         ? `<p class="note" style="text-align:left">Snoozed until ${esc(until)}. Chats and groups still work.</p>
            <button class="btn primary" data-act="snooze-wake">Wake up now</button>`
@@ -3466,17 +3463,6 @@ document.addEventListener("click", async e => {
       state.crop.warningsOk = true; render(); } },
     "edit-save": () => saveEdit(el),
     "theme": () => { captureFeedback(); localStorage.setItem("chanceV2Theme", el.dataset.value); applyTheme(); render(); },
-    "visibility": async () => {
-      const next = !profileShown();
-      let { error } = await sb.from("profiles")
-        .update({ is_visible: next, show_profile: next }).eq("id", state.user.id);
-      if (error && /show_profile|column|schema cache/i.test(error.message || "")) {
-        ({ error } = await sb.from("profiles").update({ is_visible: next }).eq("id", state.user.id));
-      }
-      if (error) return toast(error.message);
-      state.profile.is_visible = next; state.profile.show_profile = next; render(); loadDeck(); loadLikes();
-      toast(next ? "You are visible in Swipe" : "Hidden from Swipe");
-    },
     "logout": async () => { const {error}=await sb.auth.signOut(); if(error) toast("Could not log out. Try again."); },
     "delete-account": () => openSheet(`<h3>Delete account?</h3>
       <p>Your profile, uploaded photos, likes, matches and messages are deleted. This cannot be undone.</p>
@@ -3679,7 +3665,7 @@ document.addEventListener("click", async e => {
     "request-approve","request-decline","group-place-send","place-send-group",
     "place-send-confirm","chat-place-send","group-leave-confirm","group-delete-confirm",
     "group-report","group-msg-delete","group-msg-report","group-cancel-request",
-    "group-remove-member","visibility","logout","delete-confirm","edit-save",
+    "group-remove-member","logout","delete-confirm","edit-save",
     "chat-delete-confirm","chat-block","chat-row-block","sheet-block","group-msg-block",
     "report-reason","like-back","like-pass","like-profile-pass","like-profile-back",
     "voice-send","chat-msg-delete","crop-save","photo-make-main","photo-move","photo-delete",

@@ -1,4 +1,6 @@
 # Changelog
+## ?v=22 — 2026-12-24
+Removed "Show me in Swipe" (founder: with Snooze, the switch is not needed). Account Settings now has Snooze only as the way to hide; switch, visibility handler, hidden-from-Swipe note and its 5-language strings removed. supabase-014-remove-show-toggle.sql prepared: sets is_visible/show_profile true for everyone (anyone hidden returns), defaults true, drops sync trigger, revokes insert/update of both columns so nobody can hide via direct API, profiles/photos readable unless snoozed (matched always), Discover/Likes/validate_like exclude snoozed only. Columns stay harmless. Regression 125/125.
 ## ?v=21 — 2026-12-24
 Snooze duration buttons spacing fix (founder screenshot: too close). Snooze choices are now an equal grid: 4 across with 14px gap on computer, 2x2 with 12px gap on phone (<=560px), each button full cell width, min-height 52px. Similar chip rows audited: global .chips gap 9px→12px and .chip min-height 46px→48px with 12px/18px padding (feedback categories, filters, prompts, interests). Regression 122/122.
 ## ?v=20 — 2026-12-24

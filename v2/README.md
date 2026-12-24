@@ -65,7 +65,7 @@ create/join/chat test work.
   Theme Light/Cocoa/Black and notification toggles (Matches/Groups/
   Likes, device-saved, push later) work in-panel. Feedback form
   (category/message/optional contact) needs SQL013. Account Settings:
-  Show me in Swipe, Snooze 1 day/3 days/1 week/1 month (SQL013;
+  Snooze only (no show/hide switch), Snooze 1 day/3 days/1 week/1 month (SQL013;
   chats/groups remain, wake anytime), Blocked people + Unblock,
   Log out and Delete account separated.
 - Empty / loading / error states; no developer SQL text in the UI.
