@@ -42,13 +42,16 @@ const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const initials = name => (String(name||"?").trim()[0] || "?").toUpperCase();
 const ageFromDob = dob => {
-  if (!dob) return null;
-  const d = new Date(dob + "T00:00:00"), now = new Date();
-  if (isNaN(d) || d.toISOString().slice(0,10) !== dob) return null;
-  let a = now.getFullYear() - d.getFullYear();
-  if (now < new Date(now.getFullYear(), d.getMonth(), d.getDate())) a--;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob || "");
+  if (!m) return null;
+  const y=+m[1], mo=+m[2], d=+m[3], check=new Date(Date.UTC(y,mo-1,d));
+  if (check.getUTCFullYear()!==y||check.getUTCMonth()!==mo-1||check.getUTCDate()!==d) return null;
+  const now=new Date(); let a=now.getFullYear()-y;
+  if (now.getMonth()+1<mo || (now.getMonth()+1===mo && now.getDate()<d)) a--;
   return a;
 };
+const normalizeSearch = v => String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ł/g,"l").replace(/đ/g,"d");
+const safeJsonSet = key => { try { const v=JSON.parse(localStorage.getItem(key)||"[]"); return new Set(Array.isArray(v)?v:[]); } catch { return new Set(); } };
 let toastTimer = null;
 function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
@@ -71,7 +74,7 @@ const state = {
   matches: [], likes: [], likesLoading: false,
   chat: null, messages: [], channel: null,
   filters: (() => { try { const f = JSON.parse(localStorage.getItem("chanceV2Filters3") || "null");
-    if (f) return { ageMin: f.ageMin || null, ageMax: f.ageMax || null, verified: !!f.verified, interests: f.interests||[] }; } catch {}
+    if (f) return { ageMin: Number.isFinite(f.ageMin)?f.ageMin:null, ageMax: Number.isFinite(f.ageMax)?f.ageMax:null, verified: !!f.verified, interests: Array.isArray(f.interests)?f.interests.filter(x=>INTERESTS.includes(x)):[] }; } catch {}
     return { ageMin: null, ageMax: null, verified: false, interests: [] }; })(),
   reg: null, crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeSavedOnly: false,
   likePhotoIdx: {}, busy: {}, sheetMatch: null, sheetPerson: null, sheetPhotoIdx: 0,
@@ -123,7 +126,7 @@ function profileComplete(p) {
   return !!(p.first_name && p.age && p.gender && (p.looking_for||[]).length &&
             p.location && p.intention && (p.interests||[]).length && p.avatar_url);
 }
-const PROFILE_COLS = "id,first_name,age,location,avatar_url,bio,interests,is_visible,date_of_birth,gender,looking_for,intention,verified,studies_work";
+const PROFILE_COLS = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work";
 const PROFILE_COLS_OLD = "id,first_name,age,location,avatar_url,bio,interests,is_visible";
 async function loadProfile() {
   state.migrationMissing = false;
@@ -134,6 +137,10 @@ async function loadProfile() {
   }
   if (error) throw error;
   state.profile = data || { id: state.user.id };
+  if (!state.migrationMissing) {
+    const { data: dob } = await sb.rpc("get_my_date_of_birth");
+    if (dob) state.profile.date_of_birth = dob;
+  }
   return state.profile;
 }
 function interestsOf(p) {
@@ -158,7 +165,8 @@ async function loadBlocked() {
   if (!state.user) return;
   const { data, error } = await sb.from("blocks").select("blocked_id")
     .eq("blocker_id", state.user.id);
-  if (!error) state.blockedIds = new Set((data || []).map(r => r.blocked_id));
+  if (error) throw error;
+  state.blockedIds = new Set((data || []).map(r => r.blocked_id));
 }
 async function onSession(session, event) {
   if (event === "TOKEN_REFRESHED" || event === "USER_UPDATED") return;
@@ -168,6 +176,7 @@ async function onSession(session, event) {
     resetUserState();
     state.view = "welcome"; render(); return;
   }
+  if (session?.user && state.user && session.user.id !== state.user.id) resetUserState();
   state.user = session?.user || null;
   if (event === "PASSWORD_RECOVERY" || /type=recovery/.test(location.hash)) {
     state.view = "recovery"; render(); return;
@@ -362,7 +371,7 @@ function viewRegister() {
     ${body}
     <p class="error" id="r-error"></p>
     <div class="reg-foot">
-      ${r.chapter > 1 ? `<button class="btn ghost" data-act="reg-back">Back</button>` : ""}
+      ${r.chapter > 1 ? `<button class="btn ghost" data-act="reg-back">Back</button>` : `<button class="btn ghost" data-act="logout">Log out</button>`}
       <button class="btn primary" id="reg-next" data-act="reg-next">${r.chapter === 3 ? "Create profile" : "Continue"}</button>
     </div></main>`;
 }
@@ -598,18 +607,12 @@ async function loadDeck() {
     let data, error;
     if (!state.migrationMissing) {
       ({ data, error } = await sb.rpc("get_discover_profiles_v2", {
-        p_limit: 30, p_age_min: state.filters.ageMin || 18, p_age_max: state.filters.ageMax || 99,
+        p_limit: 30, p_age_min: state.filters.ageMin || 18, p_age_max: state.filters.ageMax || 100,
         p_verified_only: state.filters.verified, p_interests: state.filters.interests,
       }));
       if (error && /function|schema cache/i.test(error.message || "")) state.migrationMissing = true;
     }
-    if (state.migrationMissing) {
-      ({ data, error } = await sb.rpc("get_discover_profiles", { p_limit: 30 }));
-      if (!error) data = (data || []).filter(p =>
-        p.age >= (state.filters.ageMin || 18) && p.age <= (state.filters.ageMax || 99) &&
-        (!state.filters.verified || p.verified) &&
-        (!state.filters.interests.length || state.filters.interests.some(i => interestsOf(p).includes(i))));
-    }
+    if (state.migrationMissing) throw new Error("Chance is finishing setup. Try again later.");
     if (error) throw error;
     state.deck = data || []; state.deckIdx = 0; state.photoIdx = 0;
   } catch (e) {
@@ -664,8 +667,8 @@ function viewSwipe() {
 async function swipe(isLike, likeMessage = null) {
   const p = state.deck[state.deckIdx]; if (!p || state.busy.swipe) return;
   state.busy.swipe = true;
-  const row = { liker_id: state.user.id, liked_id: p.id, is_like: isLike };
-  if (likeMessage && !state.migrationMissing) row.like_message = likeMessage;
+  const deckRef = state.deck, uid = state.user.id;
+  const row = { liker_id: uid, liked_id: p.id, is_like: isLike, like_message: isLike ? (likeMessage || null) : null };
   let { error } = await sb.from("user_likes").upsert(row, { onConflict: "liker_id,liked_id" });
   if (error && row.like_message && /like_message|column/i.test(error.message || "")) {
     delete row.like_message;
@@ -674,7 +677,8 @@ async function swipe(isLike, likeMessage = null) {
   }
   state.busy.swipe = false;
   if (error) { toast(error.message || "Could not save. Try again."); return; }
-  state.deckIdx++; state.photoIdx = 0;
+  if (state.deck === deckRef && state.deck[state.deckIdx]?.id === p.id) state.deckIdx++;
+  state.photoIdx = 0;
   if (state.deckIdx >= state.deck.length) loadDeck(); else render();
   if (isLike) { checkMatch(p); setTimeout(() => checkMatch(p), 1400); }
 }
@@ -685,6 +689,7 @@ async function swipePerson(personId, isLike, likeMessage = null) {
   return swipe(isLike, likeMessage);
 }
 async function checkMatch(p) {
+  if (!state.user) return;
   const [a, b] = [state.user.id, p.id].sort();
   const { data } = await sb.from("matches").select("id")
     .eq("user_a", a).eq("user_b", b).maybeSingle();
@@ -700,7 +705,7 @@ const groupWhen = g => {
 };
 const placesLeftText = g => g.places_left == null ? "Places open"
   : g.places_left <= 0 ? "Full" : g.places_left === 1 ? "1 place left" : `${g.places_left} places left`;
-const searchMatch = (haystack, q) => !q || q.split(/\s+/).every(t => haystack.includes(t));
+const searchMatch = (haystack, q) => { const h=normalizeSearch(haystack), nq=normalizeSearch(q).trim(); return !nq || nq.split(/\s+/).every(t => h.includes(t)); };
 const hiddenGroups = () => {
   try { return new Set(JSON.parse(localStorage.getItem("chanceV2HiddenGroups") || "[]")); }
   catch { return new Set(); }
@@ -762,13 +767,12 @@ function datePanel() {
 }
 function groupDateMatch(g) {
   if (state.groupDate === "all") return true;
-  const d = new Date(g.event_at), now = new Date();
-  if (state.groupDate === "today") return d.toDateString() === now.toDateString();
-  if (state.groupDate === "tomorrow") {
-    const t = new Date(now); t.setDate(t.getDate() + 1);
-    return d.toDateString() === t.toDateString();
-  }
-  return d.toDateString() === state.groupDate;
+  const start=new Date(g.event_at), end=g.ends_at?new Date(g.ends_at):start, day=new Date();
+  if (state.groupDate === "tomorrow") day.setDate(day.getDate()+1);
+  else if (state.groupDate !== "today") { const d=new Date(state.groupDate); if(!isNaN(d)) day.setTime(d.getTime()); }
+  const dayStart=new Date(day.getFullYear(),day.getMonth(),day.getDate());
+  const dayEnd=new Date(dayStart); dayEnd.setDate(dayEnd.getDate()+1);
+  return start < dayEnd && end > dayStart;
 }
 function groupCard(g) {
   const ended = groupEnded(g);
@@ -784,7 +788,7 @@ function groupCard(g) {
       <span class="row-sub">${esc(g.purpose)} · ${esc(g.area)}</span>
       <span class="row-sub">${groupWhen(g)} · ${g.visibility === "open" ? "Open" : "Private"}</span>
       <span class="tag${ended || left === "Full" ? " tag-dim" : ""}">${left}</span></span></button>
-    ${g.my_status !== "joined" && !ended && (g.places_left == null || g.places_left > 0) && g.my_status !== "requested" && g.my_status !== "declined"
+    ${g.my_status !== "joined" && !ended && (g.places_left == null || g.places_left > 0) && g.my_status !== "requested" && g.my_status !== "declined" && g.my_status !== "blocked"
       ? `<button class="btn primary small group-join" data-act="group-join" data-id="${esc(g.id)}" aria-label="${g.visibility === "open" ? "Join" : "Request to join"} ${esc(g.name)}">${g.visibility === "open" ? "Join" : "Request"}</button>` : ""}
     <button class="icon-btn group-menu-btn" data-act="group-menu" data-id="${esc(g.id)}" aria-label="Group options">⋯</button>
   </div>`;
@@ -834,7 +838,7 @@ function viewGroups() {
             <button class="btn ghost small" data-act="place-save" data-name="${esc(p.name)}" aria-pressed="${savedPlaces().includes(p.name)}" aria-label="${savedPlaces().includes(p.name)?"Remove":"Save"} ${esc(p.name)}">${savedPlaces().includes(p.name)?"Saved":"Save"}</button>
             <button class="btn primary small" data-act="place" data-name="${esc(p.name)}" aria-label="Send ${esc(p.name)} to someone">Send to…</button>
           </span></div>`).join("")}</div>`
-      : `<div class="empty"><div class="big">${state.placeSavedOnly ? "No saved places yet" : "No places found"}</div><p class="note">${state.placeSavedOnly ? "Tap Save on a place." : "Try coffee, park, Praga…"}</p></div>`}
+      : `<div class="empty"><div class="big">${state.placeSavedOnly && !saved.length ? "No saved places yet" : "No places found"}</div><p class="note">${state.placeSavedOnly && !saved.length ? "Tap Save on a place." : "Try coffee, park, Praga…"}</p></div>`}
 </main>`;
   }
   const intro = `<div class="groups-intro"><div>
@@ -850,7 +854,8 @@ function viewGroups() {
       <p class="note">${esc(state.groupsError)}</p>
       <button class="btn primary small" data-act="groups-retry">Try again</button></div></main>`;
   if (state.groupsTab === "mine") {
-    const mine = state.groups.filter(g => g.my_status === "joined");
+    const hiddenIds = hiddenGroups();
+    const mine = state.groups.filter(g => g.my_status === "joined" && !hiddenIds.has(g.id));
     const active = mine.filter(g => !groupEnded(g)), ended = mine.filter(groupEnded);
     const requests = state.joinRequests.length ? `
       <div class="group-label">Join requests — you are admin</div>
@@ -863,7 +868,7 @@ function viewGroups() {
         <button class="btn ghost" data-act="request-decline" data-group-id="${esc(r.group.id)}" data-user-id="${esc(r.person.id)}">Decline</button>
         <button class="btn primary" data-act="request-approve" data-group-id="${esc(r.group.id)}" data-user-id="${esc(r.person.id)}">Approve</button></div>
       </div>`).join("")}` : "";
-    const pending = state.groups.filter(g => ["requested","declined"].includes(g.my_status) && !groupEnded(g));
+    const pending = state.groups.filter(g => ["requested","declined"].includes(g.my_status) && !groupEnded(g) && !hiddenIds.has(g.id));
     const hiddenList = state.groups.filter(g => hiddenGroups().has(g.id));
     return `${head}${intro}
       ${state.joinRequestsError ? `<p class="error">${esc(state.joinRequestsError)}</p>` : ""}${requests}
@@ -907,7 +912,7 @@ async function openGroup(id) {
     ${g.my_status === "requested" ? `<p class="note" style="text-align:left">Request sent. Admin decides.</p>
       <button class="btn ghost" data-act="group-cancel-request" data-id="${esc(g.id)}">Cancel request</button>` : ""}
     ${g.my_status === "declined" ? `<p class="note" style="text-align:left">Admin declined this request.</p>` : ""}
-    ${!groupEnded(g) && (g.places_left == null || g.places_left > 0) && g.my_status !== "requested" && g.my_status !== "declined"
+    ${!groupEnded(g) && (g.places_left == null || g.places_left > 0) && g.my_status !== "requested" && g.my_status !== "declined" && g.my_status !== "blocked"
       ? `<button class="btn primary" data-act="group-join" data-id="${esc(g.id)}">${g.visibility === "open" ? "Join group" : "Request to join"}</button>` : ""}
     ${hidden ? `<button class="btn ghost" data-act="group-unhide" data-id="${esc(g.id)}">Unhide group</button>` : ""}
     <button class="btn ghost" data-act="sheet-close">Close</button>`);
@@ -924,14 +929,16 @@ async function joinGroup(id) {
   await loadGroups();
   const fresh = state.groups.find(x => x.id === id);
   if (data === "joined" && fresh) { toast(`Joined ${fresh.name}`); openGroupChat(fresh); }
+  else if (data === "declined") { toast("Admin declined this request."); render(); }
   else { toast("Request sent. Admin decides."); render(); }
 }
 async function openGroupChat(g) {
+  if (state.groupChannel && sb) { sb.removeChannel(state.groupChannel); state.groupChannel=null; }
   state.groupChat = g; state.view = "group-chat";
   state.groupMessages = []; state.groupMembers = [];
   render();
   const cleared = Number(localStorage.getItem("chanceV2GroupCleared:" + g.id) || 0);
-  const hiddenMsgs = new Set(JSON.parse(localStorage.getItem("chanceV2HiddenGroupMsgs") || "[]"));
+  const hiddenMsgs = safeJsonSet("chanceV2HiddenGroupMsgs");
   const [{ data: msgs, error: msgErr }, { data: members }] = await Promise.all([
     sb.from("group_messages")
       .select("id,group_id,sender_id,kind,body,place_name,place_kind,place_area,place_vibe,created_at")
@@ -957,8 +964,10 @@ async function openGroupChat(g) {
     .on("postgres_changes",
       { event: "INSERT", schema: "public", table: "group_messages", filter: `group_id=eq.${g.id}` },
       payload => {
-        if (!state.groupMessages.some(m => m.id === payload.new.id)
+        if (payload.new.group_id === g.id && state.groupChat?.id === g.id
+            && !state.groupMessages.some(m => m.id === payload.new.id)
             && !state.blockedIds.has(payload.new.sender_id)) {
+          state.groupMessages.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
           state.groupMessages.push(payload.new);
           if (state.view === "group-chat") render();
         }
@@ -1024,15 +1033,15 @@ function viewGroupChat() {
     </form>`}</main>`;
 }
 async function sendGroupMessage() {
+  const groupRef = state.groupChat;
   const input = $("#chat-input"), body = input.value.trim();
   if (!body) return;
   input.value = "";
   const { data, error } = await sb.from("group_messages")
-    .insert({ group_id: state.groupChat.id, sender_id: state.user.id, kind: "text", body })
+    .insert({ group_id: groupRef.id, sender_id: state.user.id, kind: "text", body })
     .select("id,group_id,sender_id,kind,body,place_name,place_kind,place_area,place_vibe,created_at").single();
-  if (error) { toast(error.message || "Message not sent."); input.value = body; return; }
-  if (!state.groupMessages.some(m => m.id === data.id)) state.groupMessages.push(data);
-  render(); scrollChat();
+  if (error) { toast("Message not sent. Try again."); if (input.isConnected && !input.value) input.value = body; return; }
+  if (state.groupChat === groupRef && !state.groupMessages.some(m => m.id === data.id)) { state.groupMessages.push(data); state.groupMessages.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at)); render(); scrollChat(); }
 }
 function groupInfoSheet() {
   const g = state.groupChat;
@@ -1090,7 +1099,7 @@ function newGroupSheet() {
       <label class="field">Time<input id="g-time" type="time"></label>
     </div>
     <div class="group-label">Duration</div>${chipRow("g_duration", GROUP_DURATIONS.map(d=>d[0]), "")}
-    <label class="field">Where<input id="g-area" maxlength="80" placeholder="Area or place"></label>
+    <label class="field">Where<input id="g-area" maxlength="80" placeholder="Area only, no exact address"></label>
     <div class="group-label">Max people</div>
     <div class="stepper">
       <button class="icon-btn" data-act="capacity-minus" aria-label="Fewer people">−</button>
@@ -1190,6 +1199,7 @@ async function sendPlaceToGroup(groupId, name) {
 /* ---------------- Matches / Likes ---------------- */
 async function loadMatches() {
   if (!state.user) return;
+  const uid = state.user.id; state.matchesLoading = true;
   const { data: rows, error } = await sb.from("matches")
     .select("id,user_a,user_b,created_at")
     .or(`user_a.eq.${state.user.id},user_b.eq.${state.user.id}`)
@@ -1221,14 +1231,16 @@ async function loadMatches() {
   const idToOther = {};
   unique.forEach(m => m.matchIds.forEach(id => { idToOther[id] = m.otherId; }));
   if (msgErr) state.matchesError = msgErr.message || "Could not load chat previews.";
-  const hiddenMsgs = new Set(JSON.parse(localStorage.getItem("chanceV2HiddenMsgs") || "[]"));
+  const hiddenMsgs = safeJsonSet("chanceV2HiddenMsgs");
   const last = {};
   for (const msg of msgs || []) {
     if (hiddenMsgs.has(msg.id)) continue;
     const other = idToOther[msg.match_id];
     if (other && !last[other]) last[other] = msg;
   }
-  state.matches = unique.filter(m => byId[m.otherId]).map(m => ({
+  if (state.user?.id !== uid) return;
+  state.matchesLoading = false;
+  state.matches = unique.filter(m => byId[m.otherId] && !state.blockedIds.has(m.otherId)).map(m => ({
     matchId: m.id, matchIds: m.matchIds, person: byId[m.otherId],
     last: last[m.otherId] || null, createdAt: m.created_at,
   })).sort((x,y) => new Date(y.last?.created_at || y.createdAt) - new Date(x.last?.created_at || x.createdAt));
@@ -1287,6 +1299,7 @@ function viewMatches() {
   if (state.matchesError && !state.matches.length) return `${head}<div class="empty">
     <div class="big">Could not load chats</div><p class="note">${esc(state.matchesError)}</p>
     <button class="btn primary small" data-act="matches-retry">Try again</button></div></main>`;
+  if (state.matchesLoading && !state.matches.length) return `${head}${skeletonCards(3)}</main>`;
   if (!state.matches.length) return `${head}<div class="empty">
     ${emptyIllustration()}<div class="big">A good conversation starts with a chance</div><p class="note">Like someone in Swipe. If they like you back, your chat starts here.</p>
     <button class="btn primary small" data-act="tab" data-tab="home">Go to Swipe</button></div></main>`;
@@ -1325,14 +1338,15 @@ async function likeBack(personId, isLike) {
 async function openChat(matchId) {
   const match = typeof matchId === "object" ? matchId
     : state.matches.find(m => m.matchId === matchId);
-  if (!match) return;
+  if (!match || state.blockedIds.has(match.person?.id)) return;
+  if (state.channel && sb) { sb.removeChannel(state.channel); state.channel=null; }
   state.sheetMatch = null;
   state.chat = match; state.view = "chat"; state.messages = []; state.chatError = "";
   localStorage.setItem("chanceV2Seen:" + match.matchId, String(Date.now()));
   render();
   const chatRef = state.chat;
   const ids = chatRef.matchIds || [chatRef.matchId];
-  const hidden = new Set(JSON.parse(localStorage.getItem("chanceV2HiddenMsgs") || "[]"));
+  const hidden = safeJsonSet("chanceV2HiddenMsgs");
   const { data, error } = await sb.from("messages")
     .select("id,match_id,sender_id,body,created_at")
     .in("match_id", ids).order("created_at", { ascending: false }).limit(500);
@@ -1346,9 +1360,11 @@ async function openChat(matchId) {
       { event: "INSERT", schema: "public", table: "messages",
         filter: `match_id=in.(${ids.join(",")})` },
       payload => {
-        if (ids.includes(payload.new.match_id)
+        if (ids.includes(payload.new.match_id) && state.chat === chatRef
             && !state.messages.some(m => m.id === payload.new.id)) {
           state.messages.push(payload.new);
+          state.messages.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+          try{localStorage.setItem("chanceV2Seen:"+chatRef.matchId,String(new Date(payload.new.created_at).getTime()));}catch{}
           if (state.view === "chat" && state.chat === chatRef) render();
         }
       })
@@ -1395,15 +1411,15 @@ function viewChat() {
     </form></main>`;
 }
 async function sendMessage() {
+  const chatRef = state.chat;
   const input = $("#chat-input"), body = input.value.trim();
   if (!body) return;
   input.value = "";
   const { data, error } = await sb.from("messages")
-    .insert({ match_id: state.chat.matchId, sender_id: state.user.id, body })
+    .insert({ match_id: chatRef.matchId, sender_id: state.user.id, body })
     .select("id,match_id,sender_id,body,created_at").single();
-  if (error) { toast(error.message || "Message not sent."); input.value = body; return; }
-  if (!state.messages.some(m => m.id === data.id)) state.messages.push(data);
-  render(); scrollChat();
+  if (error) { toast("Message not sent. Try again."); if (input.isConnected && !input.value) input.value = body; return; }
+  if (state.chat === chatRef && !state.messages.some(m => m.id === data.id)) { state.messages.push(data); state.messages.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at)); render(); scrollChat(); }
 }
 async function blockPerson(p, after) {
   if (!p) return;
@@ -1428,9 +1444,8 @@ async function reportPerson(p, reason) {
   if (!p) return;
   const details = $("#report-details")?.value.trim();
   const blockToo = $("#report-block")?.checked;
-  const fullReason = details ? `${reason}: ${details}`.slice(0, 500) : reason;
   const { error } = await sb.from("reports").insert(
-    { reporter_id: state.user.id, reported_id: p.id, reason: fullReason });
+    { reporter_id: state.user.id, reported_id: p.id, reason, details: details ? details.slice(0,1000) : null });
   if (error) return toast(error.message || "Report not sent.");
   toast("Report sent. Thank you.");
   closeSheet();
@@ -1883,9 +1898,8 @@ document.addEventListener("click", async e => {
     "capacity-plus": () => { editState.g_capacity = Math.min(100, (editState.g_capacity || 6) + 1);
       $("#g-capacity-value").textContent = editState.g_capacity; updateCreateGroupBtn(); },
     "group-cancel-request": async () => {
-      const { error } = await sb.from("group_members").delete()
-        .eq("group_id", el.dataset.id).eq("user_id", state.user.id);
-      if (error) return toast(error.message);
+      const { data, error } = await sb.rpc("cancel_group_request",{p_group_id:el.dataset.id});
+      if (error || !data) return toast("Request could not be cancelled.");
       closeSheet(); await loadGroups(); render(); toast("Request cancelled");
     },
     "group-unhide": () => {
@@ -1894,13 +1908,12 @@ document.addEventListener("click", async e => {
       closeSheet(); render(); toast("Group shown again");
     },
     "group-remove-member": async () => {
-      const { error } = await sb.from("group_members").delete()
-        .eq("group_id", state.groupChat.id).eq("user_id", el.dataset.id);
-      if (error) return toast(error.message);
+      const { data, error } = await sb.rpc("remove_group_member",{p_group_id:state.groupChat.id,p_user_id:el.dataset.id});
+      if (error || !data) return toast("Member could not be removed.");
       state.groupMembers = state.groupMembers.filter(m => m.user_id !== el.dataset.id);
       groupInfoSheet(); toast("Member removed");
     },
-    "group-chat-back": () => { state.view = "app"; state.tab = "groups"; render(); loadGroups(); },
+    "group-chat-back": () => { if (state.groupChannel && sb) { sb.removeChannel(state.groupChannel); state.groupChannel=null; } state.view = "app"; state.tab = "groups"; render(); loadGroups(); },
     "group-info": () => groupInfoSheet(),
     "group-member": () => { const m = state.groupMembers.find(x => x.user_id === el.dataset.id); if (m) profileSheet(m.person); },
     "group-chat-menu": () => groupMenuSheet(state.groupChat, true),
@@ -1935,9 +1948,9 @@ document.addEventListener("click", async e => {
       <button class="btn danger" data-act="group-leave-confirm" data-id="${el.dataset.id}">Leave group</button>
       <button class="btn ghost" data-act="sheet-close">Cancel</button>`),
     "group-leave-confirm": async () => {
-      const { error } = await sb.from("group_members").delete()
-        .eq("group_id", el.dataset.id).eq("user_id", state.user.id);
-      if (error) return toast(error.message);
+      const { data, error } = await sb.rpc("leave_group",{p_group_id:el.dataset.id});
+      if (error || !data) return toast("Could not leave group.");
+      if (state.groupChannel && sb) { sb.removeChannel(state.groupChannel); state.groupChannel=null; }
       closeSheet(); state.view = "app"; state.tab = "groups"; state.groupsTab = "mine";
       await loadGroups(); render(); toast("Left group");
     },
@@ -1946,8 +1959,9 @@ document.addEventListener("click", async e => {
       <button class="btn danger" data-act="group-delete-confirm" data-id="${el.dataset.id}">Delete group</button>
       <button class="btn ghost" data-act="sheet-close">Cancel</button>`),
     "group-delete-confirm": async () => {
-      const { error } = await sb.from("groups").delete().eq("id", el.dataset.id);
-      if (error) return toast(error.message);
+      const { data, error } = await sb.from("groups").delete().eq("id", el.dataset.id).select("id");
+      if (error || !data?.length) return toast("Only the group owner can delete this group.");
+      if (state.groupChannel && sb) { sb.removeChannel(state.groupChannel); state.groupChannel=null; }
       closeSheet(); state.view = "app"; state.tab = "groups"; state.groupsTab = "mine";
       await loadGroups(); render(); toast("Group deleted");
     },
@@ -1964,7 +1978,7 @@ document.addEventListener("click", async e => {
       closeSheet(); render();
     },
     "group-msg-hide": () => {
-      const hidden = new Set(JSON.parse(localStorage.getItem("chanceV2HiddenGroupMsgs") || "[]"));
+      const hidden = safeJsonSet("chanceV2HiddenGroupMsgs");
       hidden.add(el.dataset.id);
       localStorage.setItem("chanceV2HiddenGroupMsgs", JSON.stringify([...hidden]));
       state.groupMessages = state.groupMessages.filter(m => m.id !== el.dataset.id);
@@ -2002,7 +2016,7 @@ document.addEventListener("click", async e => {
       state.profile.is_visible = next; render();
       toast(next ? "You are visible in Swipe" : "Hidden from Swipe");
     },
-    "logout": async () => { await sb.auth.signOut(); },
+    "logout": async () => { const {error}=await sb.auth.signOut(); if(error) toast("Could not log out. Try again."); },
     "delete-account": () => openSheet(`<h3>Delete account?</h3>
       <p>Your profile, photos, likes, matches and messages are deleted. This cannot be undone.</p>
       <button class="btn danger" data-act="delete-confirm">Delete my account</button>
@@ -2078,7 +2092,7 @@ document.addEventListener("click", async e => {
       render();
     },
     "open-chat": () => openChat(el.dataset.id),
-    "chat-back": () => { state.view = "app"; state.tab = "matches"; render(); loadMatches(); },
+    "chat-back": () => { if (state.channel && sb) { sb.removeChannel(state.channel); state.channel=null; } if (state.chat?.last) {} state.view = "app"; state.tab = "matches"; render(); loadMatches(); },
     "chat-profile": () => profileSheet(state.chat.person),
     "chat-menu": () => chatMenuSheet(),
     "chat-delete": () => openSheet(`<h3>Delete chat?</h3>
@@ -2116,7 +2130,7 @@ document.addEventListener("click", async e => {
       loadMatches();
     },
     "chat-msg-hide": () => {
-      const hidden = new Set(JSON.parse(localStorage.getItem("chanceV2HiddenMsgs") || "[]"));
+      const hidden = safeJsonSet("chanceV2HiddenMsgs");
       hidden.add(el.dataset.id);
       localStorage.setItem("chanceV2HiddenMsgs", JSON.stringify([...hidden]));
       state.messages = state.messages.filter(m => m.id !== el.dataset.id);
