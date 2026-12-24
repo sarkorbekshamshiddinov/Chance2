@@ -319,3 +319,38 @@ html[data-theme="cocoa"] .glass-btn,html[data-theme="black"] .glass-btn{color:va
 @media(min-width:640px) and (max-width:899px){
   .places-grid,.groups-grid{grid-template-columns:repeat(3,1fr)}
 }
+
+/* ---------- v3: phone overflow regression + small visuals ---------- */
+html,body{overflow-x:clip;max-width:100%}
+#app{width:100%;min-width:0}
+.screen,.welcome,.auth,.reg,.chat{min-width:0;max-width:100%}
+.grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid2>*{min-width:0}
+.groups-grid{grid-template-columns:minmax(0,1fr)}
+.group-card{min-width:0;overflow:hidden}
+.group-card .tag{flex:none}
+.group-main b,.group-main .row-sub{overflow-wrap:break-word}
+.groups-intro{flex-wrap:wrap}
+.bottombar{width:min(484px,calc(100vw - 28px))}
+.bottombar button{min-width:0;padding:0 4px}
+.sheet-back{width:100vw;overflow:hidden}
+.sheet{width:min(520px,100vw);max-width:100vw;overflow-wrap:break-word}
+.sheet p{margin:0;overflow-wrap:break-word}
+.profile-hero{flex:none;aspect-ratio:4/5;max-height:62dvh}
+.profile-hero img{object-position:center top}
+.place-art-big{flex:none;height:220px}
+.place-art img{object-position:center}
+.composer textarea{overflow-y:auto;scrollbar-width:none}
+.composer textarea::-webkit-scrollbar{display:none;width:0}
+.field input,.field textarea,.field select{width:100%;min-width:0}
+.seg-btn{min-width:0;padding:0 6px}
+.chip{max-width:100%}
+@media(min-width:640px) and (max-width:899px){
+  .groups-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .places-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(min-width:900px){
+  .groups-grid,.places-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .swipe-empty-wrap{width:min(980px,100%);background:linear-gradient(180deg,var(--bg),var(--bg2));box-shadow:none}
+  .place-art-big{height:260px}
+}

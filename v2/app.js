@@ -471,9 +471,9 @@ function viewSwipe() {
         <button class="glass-btn" data-act="open-filters">Filters</button>
         <button class="avatar-btn" data-act="open-settings" aria-label="Settings">${thumb(state.profile,"") || esc(initials(state.profile?.first_name))}</button>
       </span></div>`;
-  if (state.deckLoading) return `<main class="swipe-wrap">${top}
+  if (state.deckLoading) return `<main class="swipe-wrap swipe-empty-wrap">${top}
     <div class="swipe-empty"><div class="spinner"></div><div class="big">Finding people…</div></div></main>`;
-  if (state.deckError) return `<main class="swipe-wrap">${top}
+  if (state.deckError) return `<main class="swipe-wrap swipe-empty-wrap">${top}
     <div class="swipe-empty"><div class="big">Could not load</div><p class="note">${esc(state.deckError)}</p>
     <button class="btn primary small" data-act="retry-deck">Try again</button></div></main>`;
   if (!p) return `<main class="swipe-wrap swipe-empty-wrap">${setupBanner()}${top}
@@ -545,12 +545,12 @@ function viewGroups() {
           <span class="place-body"><span class="tag">${esc(p.kind)}</span>
           <span>${esc(p.area)} · ${esc(p.vibe)}</span></span></button>`).join("")}</div>`
       : `<div class="empty"><div class="big">No places found</div><p class="note">Try coffee, park, Praga…</p></div>`}
-      <p class="note" style="margin-top:16px">Example Warsaw places</p></main>`;
+</main>`;
   }
   return `${head}
     <div class="groups-intro"><div>
       <h2 class="page" style="margin:0">Groups</h2>
-      <p class="note" style="text-align:left;margin-top:4px">Purpose-based group chats. Real groups open soon — these are examples.</p></div>
+      <p class="note" style="text-align:left;margin-top:4px">Purpose-based group chats.</p></div>
       <button class="btn ghost small" data-act="group-create-soon">+ New group</button></div>
     <div class="grid2 groups-grid">${EXAMPLE_GROUPS.map(g => `
       <button class="card group-card" data-act="group-example" data-name="${esc(g.name)}">
@@ -870,7 +870,7 @@ function placeSheet(name) {
       ${thumb(m.person)}<span style="flex:1;margin-left:11px">${esc(m.person.first_name)}</span></button>`).join("");
   openSheet(`<div class="place-art place-art-big">${placePhoto(p.name) ? `<img src="${placePhoto(p.name)}" alt="">` : ""}<span class="place-art-name">${esc(p.name)}</span></div>
     <h3>${esc(p.name)}</h3>
-    <p class="note" style="text-align:left">${esc(p.kind)} · ${esc(p.area)} · ${esc(p.vibe)} · Example place</p>
+    <p class="note" style="text-align:left">${esc(p.kind)} · ${esc(p.area)} · ${esc(p.vibe)}</p>
     <div class="group-label">Send to…</div>
     ${targets || `<p class="note" style="text-align:left">Match with someone first, then send them a place.</p>`}
     <button class="btn ghost" data-act="sheet-close">Close</button>`);
@@ -896,7 +896,12 @@ function render() {
   app.innerHTML = (views[state.view] || viewWelcome)();
   bindCrop();
   const composer = $("#composer");
-  if (composer) composer.onsubmit = e => { e.preventDefault(); sendMessage(); };
+  if (composer) {
+    composer.onsubmit = e => { e.preventDefault(); sendMessage(); };
+    const input = $("#chat-input");
+    const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px"; };
+    input.addEventListener("input", grow); grow();
+  }
   const search = $("#place-search");
   if (search) search.oninput = () => {
     state.placeQuery = search.value;
@@ -1024,12 +1029,12 @@ document.addEventListener("click", async e => {
     "sheet-report": () => reportSheet(state.sheetPerson),
     "report-reason": () => reportPerson(state.sheetPerson, el.dataset.value),
     "go-likes": () => { state.tab = "matches"; state.matchesTab = "likes"; state.view = "app"; render(); loadLikes(); },
-    "group-create-soon": () => toast("Real groups open soon. Examples only for now."),
+    "group-create-soon": () => toast("Real groups soon."),
     "group-example": () => {
       const g = EXAMPLE_GROUPS.find(x => x.name === el.dataset.name); if (!g) return;
       openSheet(`<h3>${esc(g.name)}</h3>
         <p class="note" style="text-align:left">${esc(g.kind)} · ${esc(g.area)} · ${esc(g.when)} · ${esc(g.privacy)}</p>
-        <p>Example group. Real group chats open soon — no fake chat here.</p>
+        <p class="note" style="text-align:left">Example — real groups soon.</p>
         <button class="btn ghost" data-act="sheet-close">Close</button>`);
     },
     "place": () => placeSheet(el.dataset.name),
