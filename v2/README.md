@@ -1,16 +1,20 @@
-# Chance Version 2 — connected core (local, not pushed)
+# Chance Version 2 — connected core (live at /Chance2/v2/)
 
 New design from the visualization core, connected to the proven
-Supabase backend (project `denkrcmpwsleqvxkqoog`). Chance2 root and
-`v1/` are untouched. Nothing here is on GitHub yet.
+Supabase backend (project `denkrcmpwsleqvxkqoog`). Live:
+https://sarkorbekshamshiddinov.github.io/Chance2/v2/
+Chance2 root and `v1/` are untouched. The 003 SQL has been run and
+the two-account test (discover / match / message) works.
 
 ## Files
 
-- `index.html` — shell, Supabase JS CDN, cache-busted assets (`?v=1`)
+- `index.html` — shell, Supabase JS CDN, cache-busted assets (`?v=2`)
 - `style.css` — peach/cream/terracotta, Light / Warm cocoa / True black,
   liquid-glass bars, phone-first
 - `app.js` — auth, 3-chapter registration, Swipe, Likes, Matches/Chats,
   Settings/Edit Profile, example Groups/Places
+- `places-data.js` — real Warsaw place photos (optimized, embedded
+  as data URIs because GitHub snapshot push is UTF-8 only)
 - `supabase-003-v2-fields.sql` — **must be run once** in Supabase
   SQL Editor (after Phase 1 + grants + Phase 2). Expect
   "Success. No rows returned." Idempotent, deletes nothing.
@@ -52,8 +56,11 @@ passes table was needed.
 - Likes (free): like back / pass, like-message shown, profile view
 - Matches/Chats: deduplicated conversations, last message, realtime
   chat, send text, Delete chat / Block / Report spam flows
-- Places: minimum 8 example Warsaw places, search finds the rest,
-  Send to… a match (real message). Groups: honest empty state.
+- Places: minimum 8 example Warsaw places with real photos, search
+  finds the rest, Send to… a match (real message). Groups: example
+  group cards with preview sheet, clearly labelled, no fake chat.
+- Responsive desktop layout (wide shell, 4-column Places, centered
+  Swipe/chat/settings); phone layout unchanged.
 - Settings behind profile circle (Swipe has no logo; Filters is a
   separate glass button), Edit Profile, theme, show/hide in Swipe,
   log out, delete account data (`delete_my_account_data` RPC)
@@ -63,8 +70,6 @@ passes table was needed.
 
 ## Honest gaps / pending
 
-- **003 SQL not run yet** — looking-for feed, Likes, text-with-like
-  and Delete chat need it. Two-account test still needed after.
 - Voice messages: not in v2 yet (messages table is text-only; needs
   audio storage bucket + policies). Chat is text only for now.
 - Groups are an empty state; Places are example data (labelled).
@@ -80,9 +85,8 @@ passes table was needed.
 
 ## Test order when ready
 
-1. Run `supabase-003-v2-fields.sql` in Supabase SQL Editor.
-2. Serve this folder locally or push to a `v2/` folder only after
-   Sarkorbek approves (Auth redirect `Chance2/**` already covers it).
+1. `supabase-003-v2-fields.sql` already run in Supabase SQL Editor.
+2. Live at `/Chance2/v2/` (Auth redirect `Chance2/**` covers it).
 3. Account A: log in, complete new fields, check Swipe.
 4. Account B (incognito): sign up, confirm email, register with
    looking-for that includes A, like A with a text.

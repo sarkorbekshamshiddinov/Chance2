@@ -244,3 +244,78 @@ html[data-theme="cocoa"] .composer .send,html[data-theme="black"] .composer .sen
 .switch.on{background:var(--terra)}
 .switch.on i{left:24px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- v2 fix round: contrast, desktop, sheets ---------- */
+/* Light theme: header over peach/photo must be dark and readable */
+.swipe-city{color:var(--ink);background:var(--glass);border:1px solid var(--glass-line);
+  backdrop-filter:blur(16px) saturate(1.5);padding:11px 16px;border-radius:999px;
+  text-shadow:none;box-shadow:0 8px 24px rgba(169,78,56,.14);min-height:46px;display:inline-flex;align-items:center}
+.glass-btn{background:var(--glass);border:1px solid var(--glass-line);color:var(--ink)}
+html[data-theme="cocoa"] .swipe-city,html[data-theme="black"] .swipe-city,
+html[data-theme="cocoa"] .glass-btn,html[data-theme="black"] .glass-btn{color:var(--cream)}
+.act-pass{background:rgba(255,243,232,.82);color:#403832}
+.swipe-empty-wrap{background:linear-gradient(180deg,var(--bg),var(--bg2))}
+.empty-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.empty-actions .btn{width:auto}
+/* Places photos */
+.place-art{position:relative;overflow:hidden}
+.place-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.place-art::after{content:"";position:absolute;inset:auto 0 0 0;height:62%;
+  background:linear-gradient(180deg,transparent,rgba(29,17,12,.68))}
+.place-art-name{position:relative;z-index:1;text-shadow:0 2px 12px rgba(0,0,0,.5)}
+.place-art-big{border-radius:18px;height:190px}
+.screen{padding-bottom:132px}
+/* Groups examples */
+.groups-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:16px}
+.groups-intro .btn{width:auto;flex:none}
+.group-card{display:flex;gap:12px;align-items:flex-start;text-align:left;width:100%}
+.group-ic{width:50px;height:50px;border-radius:16px;flex:none;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(135deg,var(--peach),var(--terra));color:#FFF6EC;font-weight:850;font-size:20px}
+.group-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.group-main .row-sub{white-space:normal}
+/* Settings theme segmented, equal thirds */
+.theme-row{display:flex;flex-direction:column;gap:10px;padding:14px 4px;border-top:1px solid var(--line);font-weight:750}
+.segmented{display:flex;padding:4px;gap:4px;border-radius:999px;background:var(--peach-soft)}
+.seg-btn{flex:1;min-height:46px;border-radius:999px;font-weight:800;color:var(--muted)}
+.seg-btn.on{background:var(--card);color:var(--terra-deep);box-shadow:0 4px 14px rgba(169,78,56,.18)}
+/* Edit/registration photo: portrait Swipe shape */
+.photo-pick{aspect-ratio:3/4;max-height:520px;width:min(420px,100%);margin:0 auto}
+.photo-pick img{width:100%;height:100%;object-fit:cover;object-position:center}
+.crop-wrap{width:min(420px,100%);margin:0 auto}
+/* Filters sheet sticky footer */
+.sheet{overflow:hidden}
+.sheet-scroll{overflow-y:auto;display:flex;flex-direction:column;gap:13px;padding-bottom:6px;scrollbar-width:thin}
+.sheet-foot{display:flex;gap:10px;padding-top:12px;border-top:1px solid var(--line);background:var(--bg)}
+.sheet-foot .btn{flex:1}
+.switch{background:var(--card)}
+.switch.on{background:var(--terra)}
+/* Chat scrollbar thin/hidden */
+.chat-msgs{scrollbar-width:thin;scrollbar-color:var(--peach) transparent}
+.chat-msgs::-webkit-scrollbar{width:5px}
+.chat-msgs::-webkit-scrollbar-thumb{background:var(--peach);border-radius:99px}
+.chat-msgs::-webkit-scrollbar-track{background:transparent}
+/* Desktop layout */
+@media(min-width:900px){
+  #app{max-width:1180px}
+  .screen{padding-left:36px;padding-right:36px}
+  .bottombar{width:min(640px,calc(100% - 48px))}
+  .subtabs{max-width:640px;margin-left:auto;margin-right:auto}
+  .searchbar{max-width:720px;margin-left:auto;margin-right:auto}
+  .places-grid,.groups-grid{grid-template-columns:repeat(4,1fr)}
+  .grid2:not(.places-grid):not(.groups-grid){grid-template-columns:repeat(4,1fr)}
+  .place-art{height:150px}
+  .swipe-wrap{width:min(560px,100%);margin:0 auto;box-shadow:var(--shadow)}
+  .chat{width:min(860px,100%);margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+  .chat-msgs{padding-left:28px;padding-right:28px}
+  .bubble{max-width:62%}
+  .welcome,.auth,.reg{max-width:720px;margin:0 auto;width:100%}
+  .screen .card,.screen .empty{max-width:860px;margin-left:auto;margin-right:auto}
+  .groups-intro{max-width:1108px}
+  .row-item{max-width:860px;margin-left:auto;margin-right:auto}
+  .sheet{width:min(640px,100%);border-radius:28px;margin-bottom:24px}
+  .sheet-back{align-items:center}
+  .setup-banner{max-width:860px;margin-left:auto;margin-right:auto}
+}
+@media(min-width:640px) and (max-width:899px){
+  .places-grid,.groups-grid{grid-template-columns:repeat(3,1fr)}
+}

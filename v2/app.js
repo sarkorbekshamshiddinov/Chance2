@@ -21,13 +21,22 @@ const PLACES = [
   ["Ogród Saski","Gardens","Śródmieście","Walk"],["National Museum","Culture","Śródmieście","Rainy day"],
   ["Wedel Chocolate Lounge","Dessert","Śródmieście","Romantic"],["Bar Studio","Drinks","Śródmieście","Lively"],
   ["POLIN Museum","Culture","Muranów","Rainy day"],["Palace of Culture Terrace","Walk","Śródmieście","Sunset"],
-  ["Vistula Boulevards","Walk","Powiśle","Sunset"],["Praga Koneser","Food","Praga","Fun"],
-  ["Skaryszewski Park","Walk","Praga","Quiet"],["Mokotów Field","Football","Mokotów","Active"],
-  ["Orlik Ochota","Football","Ochota","Active"],["Catharsis Gaming","Computer gaming","Śródmieście","Fun"],
-  ["Złote Tarasy","Shopping","Śródmieście","Rainy day"],["Galeria Mokotów","Shopping","Mokotów","Rainy day"],
-  ["Westfield Arkadia","Shopping","Wola","Rainy day"],["Browary Warszawskie","Food","Wola","Lively"],
+  ["Vistula Boulevards","Walk","Powiśle","Sunset"],["Elektrownia Powiśle","Food","Powiśle","Fun"],
+  ["Skaryszewski Park","Walk","Praga","Quiet"],["Mokotów Field","Walk","Mokotów","Active"],
+  ["Arena Futbolu","Football","Wola","Active"],["Catharsis Gaming","Computer gaming","Śródmieście","Fun"],
+  ["Złote Tarasy","Shopping","Śródmieście","Rainy day"],["Westfield Mokotów","Shopping","Mokotów","Rainy day"],
+  ["Westfield Arkadia","Shopping","Wola","Rainy day"],["Fabryka Norblina","Food","Wola","Lively"],
 ].map(([name,kind,area,vibe]) => ({ name, kind, area, vibe }));
+const placePhoto = name => (window.CHANCE_PLACE_PHOTOS || {})[name] || "";
 
+const EXAMPLE_GROUPS = [
+  ["Sunday football","Football","Mokotów","Sun 11:00","Open"],
+  ["Coffee & photos","Coffee","Śródmieście","Sat 12:00","Open"],
+  ["Book club Warsaw","Books","Mokotów","Thu 18:30","Private"],
+  ["Cinema people","Cinema","Śródmieście","Fri 19:00","Open"],
+  ["Morning run","Running","Powiśle","Sat 09:00","Open"],
+  ["Board games night","Games","Wola","Wed 18:00","Private"],
+].map(([name,kind,area,when,privacy]) => ({ name, kind, area, when, privacy }));
 const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const initials = name => (String(name||"?").trim()[0] || "?").toUpperCase();
@@ -55,7 +64,9 @@ const state = {
   deck: [], deckIdx: 0, photoIdx: 0, deckLoading: false, deckError: "",
   matches: [], likes: [], likesLoading: false,
   chat: null, messages: [], channel: null,
-  filters: JSON.parse(localStorage.getItem("chanceV2Filters") || '{"ageMin":18,"ageMax":100,"verified":false,"interests":[]}'),
+  filters: (() => { try { const f = JSON.parse(localStorage.getItem("chanceV2Filters2") || "null");
+    if (f) return { ageMin: f.ageMin||18, ageMax: Math.min(f.ageMax||60, 99), verified: !!f.verified, interests: f.interests||[] }; } catch {}
+    return { ageMin: 18, ageMax: 60, verified: false, interests: [] }; })(),
   reg: null, crop: null, placeQuery: "",
 };
 function applyTheme() {
@@ -465,10 +476,14 @@ function viewSwipe() {
   if (state.deckError) return `<main class="swipe-wrap">${top}
     <div class="swipe-empty"><div class="big">Could not load</div><p class="note">${esc(state.deckError)}</p>
     <button class="btn primary small" data-act="retry-deck">Try again</button></div></main>`;
-  if (!p) return `<main class="swipe-wrap">${setupBanner()}${top}
+  if (!p) return `<main class="swipe-wrap swipe-empty-wrap">${setupBanner()}${top}
     <div class="swipe-empty"><div class="big">No more people right now</div>
-    <p class="note">New people join every day. Check Likes or Groups.</p>
-    <button class="btn primary small" data-act="retry-deck">Refresh</button></div></main>`;
+    <p class="note">You may have seen everyone nearby, or they already matched with you. New people join every day.</p>
+    <div class="empty-actions">
+      <button class="btn primary small" data-act="go-likes">Check Likes</button>
+      <button class="btn ghost small" data-act="tab" data-tab="groups">Groups</button>
+      <button class="btn ghost small" data-act="retry-deck">Refresh</button>
+    </div></div></main>`;
   const photos = photosOf(p);
   const url = photos[Math.min(state.photoIdx, photos.length - 1)];
   return `<main class="swipe-wrap">
@@ -524,18 +539,26 @@ function viewGroups() {
                    : PLACES.slice(0, 8);
     return `${head}
       <div class="searchbar"><input id="place-search" placeholder="Search places" value="${esc(state.placeQuery)}"></div>
-      ${list.length ? `<div class="grid2">${list.map(p => `
+      ${list.length ? `<div class="grid2 places-grid">${list.map(p => `
         <button class="card place-card" data-act="place" data-name="${esc(p.name)}">
-          <span class="place-art">${esc(p.name)}</span>
+          <span class="place-art">${placePhoto(p.name) ? `<img src="${placePhoto(p.name)}" alt="" loading="lazy">` : ""}<span class="place-art-name">${esc(p.name)}</span></span>
           <span class="place-body"><span class="tag">${esc(p.kind)}</span>
           <span>${esc(p.area)} · ${esc(p.vibe)}</span></span></button>`).join("")}</div>`
       : `<div class="empty"><div class="big">No places found</div><p class="note">Try coffee, park, Praga…</p></div>`}
       <p class="note" style="margin-top:16px">Example Warsaw places</p></main>`;
   }
   return `${head}
-    <div class="empty"><div class="big">Groups are coming</div>
-    <p class="note">Purpose-based group chats land here. Swipe and match first.</p>
-    <button class="btn primary small" data-act="tab" data-tab="home">Go to Swipe</button></div></main>`;
+    <div class="groups-intro"><div>
+      <h2 class="page" style="margin:0">Groups</h2>
+      <p class="note" style="text-align:left;margin-top:4px">Purpose-based group chats. Real groups open soon — these are examples.</p></div>
+      <button class="btn ghost small" data-act="group-create-soon">+ New group</button></div>
+    <div class="grid2 groups-grid">${EXAMPLE_GROUPS.map(g => `
+      <button class="card group-card" data-act="group-example" data-name="${esc(g.name)}">
+        <span class="group-ic">${esc(initials(g.name))}</span>
+        <span class="group-main"><b>${esc(g.name)}</b>
+        <span class="row-sub">${esc(g.kind)} · ${esc(g.area)}</span>
+        <span class="row-sub">${esc(g.when)} · ${esc(g.privacy)}</span></span>
+        <span class="tag">Example</span></button>`).join("")}</div></main>`;
 }
 
 /* ---------------- Matches / Likes ---------------- */
@@ -716,7 +739,7 @@ async function deleteChat() {
 /* ---------------- Settings / Edit ---------------- */
 function viewSettings() {
   const theme = localStorage.getItem("chanceV2Theme") || "light";
-  const themeBtn = (v,label) => `<button class="chip${theme===v?" on":""}" data-act="theme" data-value="${v}">${label}</button>`;
+  const themeBtn = (v,label,title) => `<button class="seg-btn${theme===v?" on":""}" data-act="theme" data-value="${v}" title="${title}">${label}</button>`;
   return `<main class="screen">
     <div class="topbar"><button class="icon-btn" data-act="settings-back" aria-label="Back">←</button>
       ${logo(true)}<span style="width:46px"></span></div>
@@ -726,7 +749,7 @@ function viewSettings() {
     ${setupBanner()}
     <div class="card">
       <button class="menu-row" data-act="open-edit">Edit Profile <span class="chev">›</span></button>
-      <div class="menu-row"><span>Theme</span><span class="chips">${themeBtn("light","Light")}${themeBtn("cocoa","Warm cocoa")}${themeBtn("black","True black")}</span></div>
+      <div class="theme-row"><span>Theme</span><span class="segmented">${themeBtn("light","Light","Light")}${themeBtn("cocoa","Cocoa","Warm cocoa dark")}${themeBtn("black","Black","True black")}</span></div>
       <div class="menu-row"><span>Language</span><span class="row-sub">English</span></div>
       <div class="switch-row"><span>Show me in Swipe</span>
         <button class="switch${state.profile?.is_visible!==false?" on":""}" data-act="visibility" aria-label="Show me in Swipe"><i></i></button></div>
@@ -803,16 +826,18 @@ function profileSheet(p, actions="") {
 }
 function filtersSheet() {
   const f = state.filters;
-  openSheet(`<h3>Filters</h3>
+  openSheet(`<div class="sheet-scroll"><h3>Filters</h3>
     <div class="group-label">Age</div>
-    <div class="age-row"><input id="flt-min" type="number" min="18" max="100" value="${f.ageMin}">
-      <span>to</span><input id="flt-max" type="number" min="18" max="100" value="${f.ageMax}"></div>
+    <div class="age-row"><input id="flt-min" type="number" min="18" max="99" value="${f.ageMin}">
+      <span>to</span><input id="flt-max" type="number" min="18" max="99" value="${f.ageMax}"></div>
     <div class="switch-row"><span>Verified only</span>
       <button class="switch${f.verified?" on":""}" id="flt-verified" aria-label="Verified only"><i></i></button></div>
     <div class="group-label">Interests</div>
-    ${chipRow("flt_interests", INTERESTS, f.interests, true)}
-    <button class="btn primary" data-act="filters-apply">Show people</button>
-    <button class="btn ghost" data-act="filters-clear">Clear</button>`);
+    ${chipRow("flt_interests", INTERESTS, f.interests, true)}</div>
+    <div class="sheet-foot">
+      <button class="btn ghost" data-act="filters-clear">Clear all</button>
+      <button class="btn primary" data-act="filters-apply">Show people</button>
+    </div>`);
   editState.flt_interests = [...f.interests];
   $("#flt-verified").onclick = e => e.currentTarget.classList.toggle("on");
 }
@@ -843,7 +868,7 @@ function placeSheet(name) {
   const targets = state.matches.map((m,i) =>
     `<button class="menu-row" data-act="place-send" data-i="${i}" data-name="${esc(name)}">
       ${thumb(m.person)}<span style="flex:1;margin-left:11px">${esc(m.person.first_name)}</span></button>`).join("");
-  openSheet(`<div class="place-art" style="border-radius:18px;height:150px">${esc(p.name)}</div>
+  openSheet(`<div class="place-art place-art-big">${placePhoto(p.name) ? `<img src="${placePhoto(p.name)}" alt="">` : ""}<span class="place-art-name">${esc(p.name)}</span></div>
     <h3>${esc(p.name)}</h3>
     <p class="note" style="text-align:left">${esc(p.kind)} · ${esc(p.area)} · ${esc(p.vibe)} · Example place</p>
     <div class="group-label">Send to…</div>
@@ -968,17 +993,17 @@ document.addEventListener("click", async e => {
     "filters-apply": () => {
       state.filters = {
         ageMin: Math.max(18, Number($("#flt-min").value) || 18),
-        ageMax: Math.min(100, Number($("#flt-max").value) || 100),
+        ageMax: Math.min(99, Number($("#flt-max").value) || 60),
         verified: $("#flt-verified").classList.contains("on"),
         interests: editState.flt_interests || [],
       };
       if (state.filters.ageMax < state.filters.ageMin) state.filters.ageMax = state.filters.ageMin;
-      localStorage.setItem("chanceV2Filters", JSON.stringify(state.filters));
+      localStorage.setItem("chanceV2Filters2", JSON.stringify(state.filters));
       closeSheet(); loadDeck();
     },
     "filters-clear": () => {
-      state.filters = { ageMin: 18, ageMax: 100, verified: false, interests: [] };
-      localStorage.setItem("chanceV2Filters", JSON.stringify(state.filters));
+      state.filters = { ageMin: 18, ageMax: 60, verified: false, interests: [] };
+      localStorage.setItem("chanceV2Filters2", JSON.stringify(state.filters));
       closeSheet(); loadDeck();
     },
     "like-back": () => likeBack(Number(el.dataset.i), true),
@@ -998,6 +1023,15 @@ document.addEventListener("click", async e => {
     "sheet-block": () => blockPerson(state.sheetPerson, () => render()),
     "sheet-report": () => reportSheet(state.sheetPerson),
     "report-reason": () => reportPerson(state.sheetPerson, el.dataset.value),
+    "go-likes": () => { state.tab = "matches"; state.matchesTab = "likes"; state.view = "app"; render(); loadLikes(); },
+    "group-create-soon": () => toast("Real groups open soon. Examples only for now."),
+    "group-example": () => {
+      const g = EXAMPLE_GROUPS.find(x => x.name === el.dataset.name); if (!g) return;
+      openSheet(`<h3>${esc(g.name)}</h3>
+        <p class="note" style="text-align:left">${esc(g.kind)} · ${esc(g.area)} · ${esc(g.when)} · ${esc(g.privacy)}</p>
+        <p>Example group. Real group chats open soon — no fake chat here.</p>
+        <button class="btn ghost" data-act="sheet-close">Close</button>`);
+    },
     "place": () => placeSheet(el.dataset.name),
     "place-send": () => sendPlace(Number(el.dataset.i), el.dataset.name),
     "sheet-close": () => closeSheet(),
