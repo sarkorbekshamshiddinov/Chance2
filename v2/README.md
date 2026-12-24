@@ -8,13 +8,17 @@ the two-account test (discover / match / message) works.
 
 ## Files
 
-- `index.html` — shell, Supabase JS CDN, cache-busted assets (`?v=2`)
+- `index.html` — shell, Supabase JS CDN, cache-busted assets (`?v=4`)
 - `style.css` — peach/cream/terracotta, Light / Warm cocoa / True black,
   liquid-glass bars, phone-first
 - `app.js` — auth, 3-chapter registration, Swipe, Likes, Matches/Chats,
-  Settings/Edit Profile, example Groups/Places
+  Settings/Edit Profile, real Groups (Stage 1), Places minimum
 - `places-data.js` — real Warsaw place photos (optimized, embedded
   as data URIs because GitHub snapshot push is UTF-8 only)
+- `supabase-004-groups.sql` — **Stage 1 real Groups**: run once in
+  Supabase SQL Editor after 003. Groups/members/messages/reports,
+  RLS + grants, join/create/approve/send-place RPCs, realtime.
+  Until it runs, Groups shows a setup banner + labelled examples.
 - `supabase-003-v2-fields.sql` — **must be run once** in Supabase
   SQL Editor (after Phase 1 + grants + Phase 2). Expect
   "Success. No rows returned." Idempotent, deletes nothing.

@@ -1,7 +1,7 @@
 "use strict";
 /* Chance Version 2 — connected core.
    Real Supabase auth/profiles/swipe/likes/matches/chat.
-   Groups + Places are example screens until their tables exist.
+   Real Groups (supabase-004) + Places minimum. Voice = later stage.
    Publishable key only — never a service_role key in frontend. */
 const SUPABASE_URL = "https://denkrcmpwsleqvxkqoog.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ZEkjRRrTvWLKOlVNOfDHlA_PfHOL8nh";
@@ -59,7 +59,11 @@ const state = {
   view: "boot",            // welcome|login|signup|forgot|check-email|recovery|register|app|chat|settings|edit
   user: null, profile: null, migrationMissing: false, loadError: "",
   tab: "home",             // home|groups|matches
-  groupsTab: "explore",    // explore|places
+  groupsTab: "explore",    // explore|mine|places
+  groups: [], groupsLoading: false, groupsSetupMissing: false, groupsError: "",
+  groupDate: "all", groupQuery: "", joinRequests: [],
+  groupChat: null, groupMessages: [], groupMembers: [], groupChannel: null,
+  blockedIds: new Set(),
   matchesTab: "chats",     // chats|likes
   deck: [], deckIdx: 0, photoIdx: 0, deckLoading: false, deckError: "",
   matches: [], likes: [], likesLoading: false,
@@ -129,7 +133,7 @@ async function onSession(session, event) {
     state.view = "app";
   }
   render();
-  if (state.view === "app") { loadDeck(); loadMatches(); loadLikes(); }
+  if (state.view === "app") { loadDeck(); loadMatches(); loadLikes(); loadGroups(); }
 }
 sb.auth.onAuthStateChange((event, session) => { if (booted) onSession(session, event); });
 (async () => {
@@ -526,10 +530,101 @@ async function checkMatch(p) {
   if (data) { toast(`You matched with ${p.first_name}`); loadMatches(); }
 }
 
-/* ---------------- Groups / Places (example until tables exist) ---------------- */
+/* ---------------- Groups (real, supabase-004) + Places ---------------- */
+const groupEnded = g => !!(g.ends_at && new Date(g.ends_at) <= new Date());
+const groupWhen = g => new Date(g.event_at).toLocaleString([], {
+  weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const hiddenGroups = () => {
+  try { return new Set(JSON.parse(localStorage.getItem("chanceV2HiddenGroups") || "[]")); }
+  catch { return new Set(); }
+};
+async function loadGroups() {
+  if (!state.user || state.groupsLoading) return;
+  state.groupsLoading = true;
+  const { data, error } = await sb.rpc("get_groups");
+  state.groupsLoading = false;
+  if (error) {
+    if (/function|schema cache|does not exist/i.test(error.message || "")) {
+      state.groupsSetupMissing = true; state.groups = [];
+    } else state.groupsError = error.message || "Could not load groups.";
+  } else {
+    state.groupsSetupMissing = false; state.groupsError = "";
+    state.groups = data || [];
+    await loadJoinRequests();
+  }
+  if (state.view === "app" && state.tab === "groups") render();
+}
+async function loadJoinRequests() {
+  const adminIds = state.groups
+    .filter(g => g.my_role === "admin" && g.my_status === "joined").map(g => g.id);
+  if (!adminIds.length) { state.joinRequests = []; return; }
+  const { data: reqs } = await sb.from("group_members")
+    .select("group_id,user_id,joined_at")
+    .in("group_id", adminIds).eq("status", "requested")
+    .order("joined_at", { ascending: true });
+  if (!reqs?.length) { state.joinRequests = []; return; }
+  const cols = state.migrationMissing ? PROFILE_COLS_OLD : PROFILE_COLS;
+  const { data: people } = await sb.from("profiles").select(cols)
+    .in("id", reqs.map(r => r.user_id));
+  const byId = Object.fromEntries((people || []).map(x => [x.id, x]));
+  const gById = Object.fromEntries(state.groups.map(g => [g.id, g]));
+  state.joinRequests = reqs.filter(r => byId[r.user_id]).map(r => ({
+    group: gById[r.group_id], person: byId[r.user_id],
+  }));
+}
+function groupsSetupBanner() {
+  return state.groupsSetupMissing
+    ? `<div class="setup-banner">Setup needed: run <b>supabase-004-groups.sql</b> in Supabase SQL Editor for real groups. Examples below until then.</div>` : "";
+}
+function datePanel() {
+  const days = [["all","All dates"],["today","Today"],["tomorrow","Tomorrow"]];
+  for (let i = 2; i < 7; i++) {
+    const d = new Date(); d.setDate(d.getDate() + i);
+    days.push([d.toDateString(), d.toLocaleDateString([], { weekday: "short", day: "numeric" })]);
+  }
+  return `<div class="date-panel">${days.map(([v,label]) =>
+    `<button class="chip${state.groupDate===v?" on":""}" data-act="group-date" data-value="${esc(v)}">${label}</button>`).join("")}</div>`;
+}
+function groupDateMatch(g) {
+  if (state.groupDate === "all") return true;
+  const d = new Date(g.event_at), now = new Date();
+  if (state.groupDate === "today") return d.toDateString() === now.toDateString();
+  if (state.groupDate === "tomorrow") {
+    const t = new Date(now); t.setDate(t.getDate() + 1);
+    return d.toDateString() === t.toDateString();
+  }
+  return d.toDateString() === state.groupDate;
+}
+function groupCard(g) {
+  const ended = groupEnded(g);
+  const left = ended ? "Ended"
+    : g.my_status === "joined" ? (g.my_role === "admin" ? "You are admin" : "Joined")
+    : g.my_status === "requested" ? "Requested"
+    : g.places_left <= 0 ? "Full"
+    : g.places_left === 1 ? "1 place left" : `${g.places_left} places left`;
+  return `<div class="card group-card" role="button" tabindex="0"
+      data-act="group-open" data-id="${g.id}" aria-label="${esc(g.name)}">
+    <span class="group-ic">${esc(initials(g.name))}</span>
+    <span class="group-main"><b>${esc(g.name)}</b>
+      <span class="row-sub">${esc(g.purpose)} · ${esc(g.area)}</span>
+      <span class="row-sub">${groupWhen(g)} · ${g.visibility === "open" ? "Open" : "Private"}</span>
+      <span class="tag${ended || left === "Full" ? " tag-dim" : ""}">${left}</span></span>
+    <button class="icon-btn group-menu-btn" data-act="group-menu" data-id="${g.id}" aria-label="Group options">⋯</button>
+  </div>`;
+}
+function exampleGroupsHtml() {
+  return `<div class="grid2 groups-grid">${EXAMPLE_GROUPS.map(g => `
+    <button class="card group-card" data-act="group-example" data-name="${esc(g.name)}">
+      <span class="group-ic">${esc(initials(g.name))}</span>
+      <span class="group-main"><b>${esc(g.name)}</b>
+      <span class="row-sub">${esc(g.kind)} · ${esc(g.area)}</span>
+      <span class="row-sub">${esc(g.when)} · ${esc(g.privacy)}</span></span>
+      <span class="tag">Example</span></button>`).join("")}</div>`;
+}
 function viewGroups() {
   const tabs = `<div class="subtabs">
     <button data-act="groups-tab" data-tab="explore" class="${state.groupsTab==="explore"?"on":""}">Explore</button>
+    <button data-act="groups-tab" data-tab="mine" class="${state.groupsTab==="mine"?"on":""}">My groups${state.joinRequests.length ? '<span class="badge-dot"></span>' : ""}</button>
     <button data-act="groups-tab" data-tab="places" class="${state.groupsTab==="places"?"on":""}">Places</button></div>`;
   const head = `<main class="screen"><div class="topbar">${logo(true)}
     <button class="avatar-btn" data-act="open-settings" aria-label="Settings">${thumb(state.profile,"")}</button></div>${tabs}`;
@@ -547,18 +642,253 @@ function viewGroups() {
       : `<div class="empty"><div class="big">No places found</div><p class="note">Try coffee, park, Praga…</p></div>`}
 </main>`;
   }
-  return `${head}
-    <div class="groups-intro"><div>
-      <h2 class="page" style="margin:0">Groups</h2>
-      <p class="note" style="text-align:left;margin-top:4px">Purpose-based group chats.</p></div>
-      <button class="btn ghost small" data-act="group-create-soon">+ New group</button></div>
-    <div class="grid2 groups-grid">${EXAMPLE_GROUPS.map(g => `
-      <button class="card group-card" data-act="group-example" data-name="${esc(g.name)}">
+  const intro = `<div class="groups-intro"><div>
+      <h2 class="page" style="margin:0">Groups</h2></div>
+      <button class="btn ghost small" data-act="group-new">+ New group</button></div>
+    ${groupsSetupBanner()}`;
+  if (state.groupsSetupMissing) return `${head}${intro}${exampleGroupsHtml()}</main>`;
+  if (state.groupsLoading && !state.groups.length)
+    return `${head}${intro}<div class="empty"><div class="spinner"></div></div></main>`;
+  if (state.groupsError)
+    return `${head}${intro}<div class="empty"><div class="big">Could not load groups</div>
+      <p class="note">${esc(state.groupsError)}</p>
+      <button class="btn primary small" data-act="groups-retry">Try again</button></div></main>`;
+  if (state.groupsTab === "mine") {
+    const mine = state.groups.filter(g => g.my_status === "joined");
+    const active = mine.filter(g => !groupEnded(g)), ended = mine.filter(groupEnded);
+    const requests = state.joinRequests.length ? `
+      <div class="group-label">Join requests — you are admin</div>
+      ${state.joinRequests.map((r,i) => `<div class="row-item" style="cursor:default">
+        ${thumb(r.person)}
+        <span class="row-main"><span class="row-name">${esc(r.person.first_name)}, ${esc(r.person.age)}
+          ${r.person.verified ? '<span class="verified">✓</span>' : ""}</span>
+        <span class="row-sub">${esc(r.group.name)}</span></span>
+        <button class="btn ghost small" data-act="request-decline" data-i="${i}">Decline</button>
+        <button class="btn primary small" data-act="request-approve" data-i="${i}">Approve</button>
+      </div>`).join("")}` : "";
+    return `${head}${intro}${requests}
+      ${active.length ? `<div class="grid2 groups-grid">${active.map(groupCard).join("")}</div>`
+        : `<div class="empty"><div class="big">No groups yet</div>
+           <p class="note">Join one in Explore, or create your own.</p></div>`}
+      ${ended.length ? `<div class="group-label" style="margin-top:20px">Ended</div>
+        <div class="grid2 groups-grid">${ended.map(groupCard).join("")}</div>` : ""}
+    </main>`;
+  }
+  const hidden = hiddenGroups();
+  const q = state.groupQuery.trim().toLowerCase();
+  const mine = interestsOf(state.profile);
+  const list = state.groups
+    .filter(g => !groupEnded(g) && g.my_status !== "blocked" && !hidden.has(g.id))
+    .filter(groupDateMatch)
+    .filter(g => !q || [g.name, g.purpose, g.area].join(" ").toLowerCase().includes(q))
+    .sort((a,b) => (mine.includes(b.purpose) - mine.includes(a.purpose))
+      || new Date(a.event_at) - new Date(b.event_at));
+  return `${head}${intro}
+    <div class="searchbar"><input id="group-search" placeholder="Search groups" value="${esc(state.groupQuery)}"></div>
+    ${datePanel()}
+    ${list.length ? `<div class="grid2 groups-grid">${list.map(groupCard).join("")}</div>`
+      : `<div class="empty"><div class="big">No groups here yet</div>
+         <p class="note">Create the first one.</p>
+         <button class="btn primary small" data-act="group-new">+ New group</button></div>`}
+  </main>`;
+}
+async function openGroup(id) {
+  const g = state.groups.find(x => x.id === id); if (!g) return;
+  if (g.my_status === "joined") return openGroupChat(g);
+  if (groupEnded(g)) return toast("This group ended.");
+  if (g.my_status === "requested") return toast("Request sent. Admin decides.");
+  if (g.my_status === "declined") return toast("Admin declined this request.");
+  const { data, error } = await sb.rpc("join_group", { p_group_id: id });
+  if (error) return toast(/full/i.test(error.message) ? "Group is full." : error.message || "Could not join.");
+  await loadGroups();
+  const fresh = state.groups.find(x => x.id === id);
+  if (data === "joined" && fresh) { toast(`Joined ${fresh.name}`); openGroupChat(fresh); }
+  else { toast("Request sent. Admin decides."); render(); }
+}
+async function openGroupChat(g) {
+  state.groupChat = g; state.view = "group-chat";
+  state.groupMessages = []; state.groupMembers = [];
+  render();
+  const cleared = Number(localStorage.getItem("chanceV2GroupCleared:" + g.id) || 0);
+  const hiddenMsgs = new Set(JSON.parse(localStorage.getItem("chanceV2HiddenGroupMsgs") || "[]"));
+  const [{ data: msgs }, { data: members }] = await Promise.all([
+    sb.from("group_messages")
+      .select("id,group_id,sender_id,kind,body,place_name,place_kind,place_area,place_vibe,created_at")
+      .eq("group_id", g.id).order("created_at", { ascending: true }).limit(300),
+    sb.from("group_members").select("user_id,role,status")
+      .eq("group_id", g.id).eq("status", "joined"),
+  ]);
+  state.groupMessages = (msgs || []).filter(m =>
+    new Date(m.created_at).getTime() > cleared && !hiddenMsgs.has(m.id));
+  if (members?.length) {
+    const cols = state.migrationMissing ? PROFILE_COLS_OLD : PROFILE_COLS;
+    const { data: people } = await sb.from("profiles").select(cols)
+      .in("id", members.map(m => m.user_id));
+    const byId = Object.fromEntries((people || []).map(x => [x.id, x]));
+    state.groupMembers = members.map(m => ({ ...m, person: byId[m.user_id] }))
+      .filter(m => m.person);
+  }
+  render(); scrollChat();
+  if (state.groupChannel) sb.removeChannel(state.groupChannel);
+  state.groupChannel = sb.channel("chance-v2-group-" + g.id)
+    .on("postgres_changes",
+      { event: "INSERT", schema: "public", table: "group_messages", filter: `group_id=eq.${g.id}` },
+      payload => {
+        if (!state.groupMessages.some(m => m.id === payload.new.id)
+            && !state.blockedIds.has(payload.new.sender_id)) {
+          state.groupMessages.push(payload.new);
+          if (state.view === "group-chat") { render(); scrollChat(); }
+        }
+      }).subscribe();
+}
+function groupMemberName(id) {
+  if (id === state.user.id) return "You";
+  return state.groupMembers.find(m => m.user_id === id)?.person?.first_name || "Member";
+}
+function viewGroupChat() {
+  const g = state.groupChat, ended = groupEnded(g);
+  const msgs = state.groupMessages.filter(m => !state.blockedIds.has(m.sender_id));
+  return `<main class="chat">
+    <header class="chat-head">
+      <button class="icon-btn" data-act="group-chat-back" aria-label="Back">←</button>
+      <button class="row-item" style="flex:1;padding:0;min-height:52px" data-act="group-info">
         <span class="group-ic">${esc(initials(g.name))}</span>
-        <span class="group-main"><b>${esc(g.name)}</b>
-        <span class="row-sub">${esc(g.kind)} · ${esc(g.area)}</span>
-        <span class="row-sub">${esc(g.when)} · ${esc(g.privacy)}</span></span>
-        <span class="tag">Example</span></button>`).join("")}</div></main>`;
+        <span class="row-main"><span class="row-name">${esc(g.name)}</span>
+        <span class="row-sub">${esc(g.purpose)} · ${esc(g.area)} · ${groupWhen(g)}</span></span></button>
+      <button class="icon-btn" data-act="group-chat-menu" aria-label="Group options">⋯</button>
+    </header>
+    <div class="chat-msgs" id="chat-msgs">
+      ${msgs.length ? msgs.map(m => `
+        <div class="bubble ${m.sender_id===state.user.id?"me":"them"}${m.kind==="place"?" place-bubble":""}"
+          data-msg-id="${m.id}" data-sender="${m.sender_id}"
+          ${m.kind==="place" && m.place_name ? `data-act="place" data-name="${esc(m.place_name)}"` : ""}>
+          ${m.sender_id!==state.user.id ? `<b class="bubble-name">${esc(groupMemberName(m.sender_id))}</b>` : ""}
+          ${esc(m.body)}${m.kind==="place" ? `<span class="bubble-tap">Tap to see the place ›</span>` : ""}
+          <time>${new Date(m.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>`).join("")
+      : `<div class="empty"><div class="big">Say hello</div></div>`}
+    </div>
+    ${ended ? `<div class="composer"><p class="note" style="flex:1">This group ended.</p></div>`
+    : `<form class="composer" id="group-composer">
+      <button class="icon-btn" type="button" data-act="group-plus" aria-label="Date place">＋</button>
+      <textarea id="chat-input" rows="1" maxlength="2000" placeholder="Message…"></textarea>
+      <button class="send" type="submit" aria-label="Send">↑</button>
+    </form>`}</main>`;
+}
+async function sendGroupMessage() {
+  const input = $("#chat-input"), body = input.value.trim();
+  if (!body) return;
+  input.value = "";
+  const { data, error } = await sb.from("group_messages")
+    .insert({ group_id: state.groupChat.id, sender_id: state.user.id, kind: "text", body })
+    .select("id,group_id,sender_id,kind,body,place_name,place_kind,place_area,place_vibe,created_at").single();
+  if (error) { toast(error.message || "Message not sent."); input.value = body; return; }
+  if (!state.groupMessages.some(m => m.id === data.id)) state.groupMessages.push(data);
+  render(); scrollChat();
+}
+function groupInfoSheet() {
+  const g = state.groupChat;
+  openSheet(`<h3>${esc(g.name)}</h3>
+    <p class="note" style="text-align:left">${esc(g.purpose)} · ${esc(g.area)} · ${groupWhen(g)} · ${g.visibility === "open" ? "Open" : "Private"}${groupEnded(g) ? " · Ended" : ` · ${g.places_left} places left`}</p>
+    <div class="group-label">Members</div>
+    ${state.groupMembers.map(m => `<div class="row-item" style="cursor:default">${thumb(m.person)}
+      <span class="row-main"><span class="row-name">${esc(m.person.first_name)}, ${esc(m.person.age)}
+      ${m.person.verified ? '<span class="verified">✓</span>' : ""}</span>
+      <span class="row-sub">${m.role === "admin" ? "Admin" : esc(m.person.location || "")}</span></span></div>`).join("")
+      || `<p class="note" style="text-align:left">No members loaded.</p>`}
+    <button class="btn ghost" data-act="sheet-close">Close</button>`);
+}
+function groupMenuSheet(g, inChat=false) {
+  const admin = g.my_role === "admin" && g.my_status === "joined";
+  const joined = g.my_status === "joined";
+  openSheet(`<h3>${esc(g.name)}</h3>
+    ${inChat ? `<button class="menu-row" data-act="group-clear" data-id="${g.id}">Delete chat history</button>` : ""}
+    ${joined && !admin ? `<button class="menu-row danger" data-act="group-leave" data-id="${g.id}">Leave group</button>` : ""}
+    ${admin ? `<button class="menu-row danger" data-act="group-delete" data-id="${g.id}">Delete group</button>` : ""}
+    ${!joined ? `<button class="menu-row" data-act="group-hide" data-id="${g.id}">Hide this group</button>` : ""}
+    <button class="menu-row" data-act="group-report" data-id="${g.id}">Report spam</button>
+    <button class="btn ghost" data-act="sheet-close">Cancel</button>`);
+  state.sheetGroup = g;
+}
+const GROUP_DURATIONS = [["1 day",1],["3 days",3],["1 week",7],["1 month",30],["No end",0]];
+function newGroupSheet() {
+  if (state.groupsSetupMissing)
+    return toast("Run supabase-004-groups.sql first, then create real groups.");
+  delete editState.g_purpose; delete editState.g_visibility; delete editState.g_duration;
+  const today = new Date().toISOString().slice(0,10);
+  openSheet(`<div class="sheet-scroll"><h3>New group</h3>
+    <label class="field">Group name<input id="g-name" maxlength="60" placeholder="Sunday football"></label>
+    <div class="group-label">Purpose</div>${chipRow("g_purpose", INTERESTS, "")}
+    <label class="field">Area<input id="g-area" maxlength="80" placeholder="Mokotów, Warsaw"></label>
+    <div class="group-label">Who can join?</div>${chipRow("g_visibility", ["Open","Private"], "")}
+    <div class="form-2col">
+      <label class="field">Date<input id="g-date" type="date" min="${today}"></label>
+      <label class="field">Time<input id="g-time" type="time"></label>
+    </div>
+    <div class="group-label">How long?</div>${chipRow("g_duration", GROUP_DURATIONS.map(d=>d[0]), "")}
+    <label class="field">Places<input id="g-capacity" type="number" min="2" max="100" placeholder="12"></label>
+    <p class="error" id="g-error"></p></div>
+    <div class="sheet-foot">
+      <button class="btn ghost" data-act="sheet-close">Cancel</button>
+      <button class="btn primary" data-act="group-create">Create group</button>
+    </div>`);
+}
+async function createGroup(btn) {
+  const err = $("#g-error");
+  const name = $("#g-name").value.trim(), area = $("#g-area").value.trim();
+  const date = $("#g-date").value, time = $("#g-time").value;
+  const capacity = Number($("#g-capacity").value);
+  if (name.length < 2) return err.textContent = "Write a group name.";
+  if (!editState.g_purpose) return err.textContent = "Choose a purpose.";
+  if (area.length < 2) return err.textContent = "Write the area.";
+  if (!editState.g_visibility) return err.textContent = "Choose Open or Private.";
+  if (!date || !time) return err.textContent = "Pick date and time.";
+  if (!editState.g_duration) return err.textContent = "Choose how long.";
+  if (!capacity || capacity < 2 || capacity > 100) return err.textContent = "Places: 2 to 100.";
+  const eventAt = new Date(`${date}T${time}`);
+  if (isNaN(eventAt) || eventAt < new Date(Date.now() - 864e5))
+    return err.textContent = "Pick a future date.";
+  const days = GROUP_DURATIONS.find(d => d[0] === editState.g_duration)[1];
+  const endsAt = days ? new Date(eventAt.getTime() + days * 864e5) : null;
+  btn.disabled = true;
+  const { data, error } = await sb.rpc("create_group", {
+    p_name: name, p_purpose: editState.g_purpose, p_area: area,
+    p_visibility: editState.g_visibility.toLowerCase(),
+    p_event_at: eventAt.toISOString(),
+    p_ends_at: endsAt ? endsAt.toISOString() : null,
+    p_capacity: capacity,
+  });
+  btn.disabled = false;
+  if (error) return err.textContent = error.message || "Could not create group.";
+  closeSheet();
+  await loadGroups();
+  state.groupsTab = "mine"; render();
+  const g = state.groups.find(x => x.id === data);
+  toast("Group created — you are admin");
+  if (g) openGroupChat(g);
+}
+async function decideRequest(i, approve) {
+  const r = state.joinRequests[i]; if (!r) return;
+  const { error } = await sb.rpc("decide_join_request", {
+    p_group_id: r.group.id, p_user_id: r.person.id, p_approve: approve });
+  if (error) return toast(/full/i.test(error.message) ? "Group is full." : error.message);
+  toast(approve ? `${r.person.first_name} approved` : `${r.person.first_name} declined`);
+  await loadGroups(); render();
+}
+function groupPlacePicker() {
+  openSheet(`<div class="sheet-scroll"><h3>Date place</h3>
+    ${PLACES.map(p => `<button class="menu-row" data-act="group-place-send" data-name="${esc(p.name)}">
+      <span style="flex:1">${esc(p.name)}</span><span class="row-sub">${esc(p.kind)} · ${esc(p.area)}</span></button>`).join("")}
+    </div><div class="sheet-foot"><button class="btn ghost" data-act="sheet-close">Cancel</button></div>`);
+}
+async function sendPlaceToGroup(groupId, name) {
+  const p = PLACES.find(x => x.name === name); if (!p) return;
+  const { error } = await sb.rpc("send_group_place", {
+    p_group_id: groupId, p_name: p.name, p_kind: p.kind, p_area: p.area, p_vibe: p.vibe });
+  if (error) return toast(error.message || "Not sent.");
+  closeSheet();
+  const g = state.groups.find(x => x.id === groupId);
+  toast(`Sent to ${g ? g.name : "group"}`);
+  if (state.view === "group-chat" && state.groupChat?.id === groupId) openGroupChat(state.groupChat);
 }
 
 /* ---------------- Matches / Likes ---------------- */
@@ -868,11 +1198,18 @@ function placeSheet(name) {
   const targets = state.matches.map((m,i) =>
     `<button class="menu-row" data-act="place-send" data-i="${i}" data-name="${esc(name)}">
       ${thumb(m.person)}<span style="flex:1;margin-left:11px">${esc(m.person.first_name)}</span></button>`).join("");
+  const myGroups = state.groups.filter(g => g.my_status === "joined" && !groupEnded(g));
+  const groupTargets = myGroups.map(g =>
+    `<button class="menu-row" data-act="place-send-group" data-id="${g.id}" data-name="${esc(name)}">
+      <span class="group-ic" style="width:44px;height:44px;font-size:17px">${esc(initials(g.name))}</span>
+      <span style="flex:1;margin-left:11px">${esc(g.name)}</span></button>`).join("");
   openSheet(`<div class="place-art place-art-big">${placePhoto(p.name) ? `<img src="${placePhoto(p.name)}" alt="">` : ""}<span class="place-art-name">${esc(p.name)}</span></div>
     <h3>${esc(p.name)}</h3>
     <p class="note" style="text-align:left">${esc(p.kind)} · ${esc(p.area)} · ${esc(p.vibe)}</p>
     <div class="group-label">Send to…</div>
-    ${targets || `<p class="note" style="text-align:left">Match with someone first, then send them a place.</p>`}
+    ${targets ? `<div class="group-label">Matches</div>${targets}` : ""}
+    ${groupTargets ? `<div class="group-label">My groups</div>${groupTargets}` : ""}
+    ${!targets && !groupTargets ? `<p class="note" style="text-align:left">Match or join a group first, then send a place.</p>` : ""}
     <button class="btn ghost" data-act="sheet-close">Close</button>`);
 }
 async function sendPlace(i, name) {
@@ -885,23 +1222,51 @@ async function sendPlace(i, name) {
   closeSheet(); toast(`Sent to ${m.person.first_name}`); loadMatches();
 }
 
+function groupMessageMenu(msgId, senderId) {
+  const own = senderId === state.user.id;
+  const person = state.groupMembers.find(m => m.user_id === senderId)?.person;
+  openSheet(`<h3>${esc(groupMemberName(senderId))}</h3>
+    ${own ? `<button class="menu-row danger" data-act="group-msg-delete" data-id="${msgId}">Delete for everyone</button>` : ""}
+    <button class="menu-row" data-act="group-msg-hide" data-id="${msgId}">Delete for me</button>
+    ${!own && person ? `<button class="menu-row danger" data-act="group-msg-block" data-id="${senderId}">Block sender</button>
+    <button class="menu-row" data-act="group-msg-report" data-id="${senderId}">Report spam</button>` : ""}
+    <button class="btn ghost" data-act="sheet-close">Cancel</button>`);
+  state.sheetPerson = person || null;
+}
+
 /* ---------------- render + events ---------------- */
 function render() {
   const app = $("#app");
   const views = {
     welcome: viewWelcome, login: viewLogin, signup: viewSignup, forgot: viewForgot,
     "check-email": viewCheckEmail, recovery: viewRecovery, register: viewRegister,
-    app: viewApp, chat: viewChat, settings: viewSettings, edit: viewEdit,
+    app: viewApp, chat: viewChat, "group-chat": viewGroupChat,
+    settings: viewSettings, edit: viewEdit,
   };
   app.innerHTML = (views[state.view] || viewWelcome)();
   bindCrop();
-  const composer = $("#composer");
+  const composer = $("#composer") || $("#group-composer");
   if (composer) {
-    composer.onsubmit = e => { e.preventDefault(); sendMessage(); };
+    const isGroup = composer.id === "group-composer";
+    composer.onsubmit = e => { e.preventDefault(); isGroup ? sendGroupMessage() : sendMessage(); };
     const input = $("#chat-input");
     const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px"; };
     input.addEventListener("input", grow); grow();
   }
+  document.querySelectorAll(".chat-msgs .bubble[data-msg-id]").forEach(b => {
+    let timer = null;
+    b.addEventListener("pointerdown", () => {
+      timer = setTimeout(() => groupMessageMenu(b.dataset.msgId, b.dataset.sender), 550);
+    });
+    ["pointerup","pointerleave","pointercancel"].forEach(ev =>
+      b.addEventListener(ev, () => clearTimeout(timer)));
+  });
+  const gsearch = $("#group-search");
+  if (gsearch) gsearch.oninput = () => {
+    state.groupQuery = gsearch.value;
+    const pos = gsearch.selectionStart; render();
+    const s2 = $("#group-search"); s2.focus(); s2.setSelectionRange(pos, pos);
+  };
   const search = $("#place-search");
   if (search) search.oninput = () => {
     state.placeQuery = search.value;
@@ -913,7 +1278,7 @@ document.addEventListener("click", async e => {
   const chip = e.target.closest("[data-chip]");
   if (chip) {
     const name = chip.dataset.chip, value = chip.dataset.value, multi = chip.dataset.multi === "true";
-    const store = name.startsWith("e_") || name.startsWith("flt_") ? editState : state.reg;
+    const store = /^(e_|flt_|g_)/.test(name) ? editState : state.reg;
     if (multi) {
       const arr = store[name] || (store[name] = []);
       const i = arr.indexOf(value);
@@ -962,8 +1327,83 @@ document.addEventListener("click", async e => {
       else finishRegistration(el);
     },
     "tab": () => { state.tab = el.dataset.tab; state.view = "app"; render();
-      if (state.tab === "matches") { loadMatches(); loadLikes(); } },
-    "groups-tab": () => { state.groupsTab = el.dataset.tab; render(); },
+      if (state.tab === "matches") { loadMatches(); loadLikes(); }
+      if (state.tab === "groups") loadGroups(); },
+    "groups-tab": () => { state.groupsTab = el.dataset.tab; render(); loadGroups(); },
+    "group-date": () => { state.groupDate = el.dataset.value; render(); },
+    "groups-retry": () => loadGroups(),
+    "group-open": () => openGroup(el.dataset.id),
+    "group-menu": () => { const g = state.groups.find(x => x.id === el.dataset.id); if (g) groupMenuSheet(g); },
+    "group-new": () => newGroupSheet(),
+    "group-create": () => createGroup(el),
+    "request-approve": () => decideRequest(Number(el.dataset.i), true),
+    "request-decline": () => decideRequest(Number(el.dataset.i), false),
+    "group-chat-back": () => { state.view = "app"; state.tab = "groups"; render(); loadGroups(); },
+    "group-info": () => groupInfoSheet(),
+    "group-chat-menu": () => groupMenuSheet(state.groupChat, true),
+    "group-plus": () => groupPlacePicker(),
+    "group-place-send": () => sendPlaceToGroup(state.groupChat.id, el.dataset.name),
+    "place-send-group": () => sendPlaceToGroup(el.dataset.id, el.dataset.name),
+    "group-clear": () => {
+      localStorage.setItem("chanceV2GroupCleared:" + el.dataset.id, String(Date.now()));
+      state.groupMessages = []; closeSheet(); render(); toast("History deleted for you");
+    },
+    "group-hide": () => {
+      const hidden = hiddenGroups(); hidden.add(el.dataset.id);
+      localStorage.setItem("chanceV2HiddenGroups", JSON.stringify([...hidden]));
+      closeSheet(); render(); toast("Group hidden");
+    },
+    "group-leave": () => openSheet(`<h3>Leave group?</h3>
+      <button class="btn danger" data-act="group-leave-confirm" data-id="${el.dataset.id}">Leave group</button>
+      <button class="btn ghost" data-act="sheet-close">Cancel</button>`),
+    "group-leave-confirm": async () => {
+      const { error } = await sb.from("group_members").delete()
+        .eq("group_id", el.dataset.id).eq("user_id", state.user.id);
+      if (error) return toast(error.message);
+      closeSheet(); state.view = "app"; state.tab = "groups"; state.groupsTab = "mine";
+      await loadGroups(); render(); toast("Left group");
+    },
+    "group-delete": () => openSheet(`<h3>Delete group?</h3>
+      <p>Group, members and messages are deleted for everyone.</p>
+      <button class="btn danger" data-act="group-delete-confirm" data-id="${el.dataset.id}">Delete group</button>
+      <button class="btn ghost" data-act="sheet-close">Cancel</button>`),
+    "group-delete-confirm": async () => {
+      const { error } = await sb.from("groups").delete().eq("id", el.dataset.id);
+      if (error) return toast(error.message);
+      closeSheet(); state.view = "app"; state.tab = "groups"; state.groupsTab = "mine";
+      await loadGroups(); render(); toast("Group deleted");
+    },
+    "group-report": async () => {
+      const { error } = await sb.from("group_reports").insert({
+        reporter_id: state.user.id, group_id: el.dataset.id, reason: "spam" });
+      if (error) return toast(error.message || "Report not sent.");
+      closeSheet(); toast("Report sent. Thank you.");
+    },
+    "group-msg-delete": async () => {
+      const { error } = await sb.from("group_messages").delete().eq("id", el.dataset.id);
+      if (error) return toast(error.message);
+      state.groupMessages = state.groupMessages.filter(m => m.id !== el.dataset.id);
+      closeSheet(); render();
+    },
+    "group-msg-hide": () => {
+      const hidden = new Set(JSON.parse(localStorage.getItem("chanceV2HiddenGroupMsgs") || "[]"));
+      hidden.add(el.dataset.id);
+      localStorage.setItem("chanceV2HiddenGroupMsgs", JSON.stringify([...hidden]));
+      state.groupMessages = state.groupMessages.filter(m => m.id !== el.dataset.id);
+      closeSheet(); render();
+    },
+    "group-msg-block": () => {
+      state.blockedIds.add(el.dataset.id);
+      if (state.sheetPerson) blockPerson(state.sheetPerson, () => render());
+      else { closeSheet(); render(); }
+    },
+    "group-msg-report": async () => {
+      const { error } = await sb.from("group_reports").insert({
+        reporter_id: state.user.id, group_id: state.groupChat.id,
+        reported_user_id: el.dataset.id, reason: "spam" });
+      if (error) return toast(error.message || "Report not sent.");
+      closeSheet(); toast("Report sent. Thank you.");
+    },
     "matches-tab": () => { state.matchesTab = el.dataset.tab; render(); loadLikes(); },
     "open-settings": () => { state.view = "settings"; render(); },
     "settings-back": () => { state.view = "app"; render(); },
@@ -1029,12 +1469,12 @@ document.addEventListener("click", async e => {
     "sheet-report": () => reportSheet(state.sheetPerson),
     "report-reason": () => reportPerson(state.sheetPerson, el.dataset.value),
     "go-likes": () => { state.tab = "matches"; state.matchesTab = "likes"; state.view = "app"; render(); loadLikes(); },
-    "group-create-soon": () => toast("Real groups soon."),
+    "group-create-soon": () => newGroupSheet(),
     "group-example": () => {
       const g = EXAMPLE_GROUPS.find(x => x.name === el.dataset.name); if (!g) return;
       openSheet(`<h3>${esc(g.name)}</h3>
         <p class="note" style="text-align:left">${esc(g.kind)} · ${esc(g.area)} · ${esc(g.when)} · ${esc(g.privacy)}</p>
-        <p class="note" style="text-align:left">Example — real groups soon.</p>
+        <p class="note" style="text-align:left">Example — run supabase-004-groups.sql for real groups.</p>
         <button class="btn ghost" data-act="sheet-close">Close</button>`);
     },
     "place": () => placeSheet(el.dataset.name),
