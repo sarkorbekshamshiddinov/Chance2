@@ -70,16 +70,15 @@ function filteredPlaces() {
   const q = state.placeQuery.trim();
   const saved = savedPlaces();
   const active = q || state.placeKinds.length || state.placeVibes.length ||
-    state.placeBudget !== "any" || state.placeDistance !== "any" ||
-    state.placeWhen !== "any" || state.placeDuration !== "any" || state.placeSavedOnly;
+    state.placeBudget || state.placeDistance || state.placeWhen || state.placeDuration || state.placeSavedOnly;
   if (!active) return PLACE_PICKS.map(placeByName).filter(Boolean);
   return PLACES.filter(p =>
     (!state.placeKinds.length || state.placeKinds.includes(p.kind)) &&
     (!state.placeVibes.length || state.placeVibes.every(v => (p.vibes||[]).includes(v))) &&
-    (state.placeBudget === "any" || p.budget === Number(state.placeBudget)) &&
-    (state.placeDistance === "any" || p.distance <= Number(state.placeDistance)) &&
-    (state.placeWhen === "any" || (p.when||[]).includes(state.placeWhen)) &&
-    (state.placeDuration === "any" || p.duration === state.placeDuration) &&
+    (!state.placeBudget || state.placeBudget === "any" || p.budget === Number(state.placeBudget)) &&
+    (!state.placeDistance || state.placeDistance === "any" || p.distance <= Number(state.placeDistance)) &&
+    (!state.placeWhen || state.placeWhen === "any" || (p.when||[]).includes(state.placeWhen)) &&
+    (!state.placeDuration || state.placeDuration === "any" || p.duration === state.placeDuration) &&
     (!state.placeSavedOnly || saved.includes(p.name)) &&
     searchMatch(placeSearchText(p), q));
 }
@@ -130,7 +129,7 @@ const state = {
   filters: (() => { try { const f = JSON.parse(localStorage.getItem("chanceV2Filters3") || "null");
     if (f) return { ageMin: Number.isFinite(f.ageMin)?f.ageMin:null, ageMax: Number.isFinite(f.ageMax)?f.ageMax:null, verified: !!f.verified, interests: Array.isArray(f.interests)?f.interests.filter(x=>INTERESTS.includes(x)):[] }; } catch {}
     return { ageMin: null, ageMax: null, verified: false, interests: [] }; })(),
-  reg: null, crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: "any", placeDistance: "any", placeWhen: "any", placeDuration: "any", placeSavedOnly: false,
+  reg: null, crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: null, placeDistance: null, placeWhen: null, placeDuration: null, placeSavedOnly: false,
   likePhotoIdx: {}, busy: {}, sheetMatch: null, sheetPerson: null, sheetPhotoIdx: 0,
   sheetActions: "", sheetPlace: "", placeTarget: null, suppressClickUntil: 0,
   deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "",
@@ -168,7 +167,7 @@ function resetUserState() {
     groupMembers: [], groupChannel: null, matchesTab: "chats", deck: [], deckIdx: 0,
     photoIdx: 0, deckLoading: false, deckError: "", matches: [], likes: [],
     likesLoading: false, chat: null, messages: [], channel: null, reg: null,
-    crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: "any", placeDistance: "any", placeWhen: "any", placeDuration: "any", placeSavedOnly: false,
+    crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: null, placeDistance: null, placeWhen: null, placeDuration: null, placeSavedOnly: false,
     likePhotoIdx: {}, busy: {}, sheetMatch: null, sheetPerson: null, sheetActions: "",
     sheetPlace: "", placeTarget: null, uploadedPath: "",
   });
@@ -909,7 +908,7 @@ function viewGroups() {
     const saved = savedPlaces();
     const list = filteredPlaces();
     ensurePlacePhotos(list);
-    const filtersOn = state.placeKinds.length || state.placeVibes.length || state.placeBudget !== "any" || state.placeDistance !== "any" || state.placeWhen !== "any" || state.placeDuration !== "any";
+    const filtersOn = state.placeKinds.length || state.placeVibes.length || (state.placeBudget && state.placeBudget !== "any") || (state.placeDistance && state.placeDistance !== "any") || (state.placeWhen && state.placeWhen !== "any") || (state.placeDuration && state.placeDuration !== "any");
     return `${head}
       <div class="searchbar"><input id="place-search" type="search" placeholder="Football, gaming, shopping…" value="${esc(state.placeQuery)}" aria-label="Search places" autocomplete="off" enterkeyhint="search">
       ${state.placeQuery ? `<button class="icon-btn" data-act="place-clear" aria-label="Clear search">✕</button>` : ""}
@@ -1673,7 +1672,7 @@ async function saveEdit(btn) {
 function openSheet(html) {
   document.body.classList.add("sheet-open");
   $("#sheet-root").innerHTML = `<div class="sheet-back" data-act="sheet-back">
-    <div class="sheet" role="dialog" aria-modal="true"><div class="sheet-scroll">${html}</div></div></div>`;
+    <div class="sheet${html.includes("sheet-foot") ? " has-foot" : ""}" role="dialog" aria-modal="true"><div class="sheet-scroll">${html}</div></div></div>`;
 }
 function closeSheet() {
   $("#sheet-root").innerHTML = "";
@@ -1825,20 +1824,20 @@ function chatMessageMenu(msgId, senderId) {
 function placeFiltersSheet() {
   editState.p_kinds = [...state.placeKinds];
   editState.p_vibes = [...state.placeVibes];
-  editState.p_budget = state.placeBudget;
-  editState.p_distance = state.placeDistance;
-  editState.p_when = state.placeWhen;
-  editState.p_duration = state.placeDuration;
+  editState.p_budget = state.placeBudget === "any" ? null : state.placeBudget;
+  editState.p_distance = state.placeDistance === "any" ? null : state.placeDistance;
+  editState.p_when = state.placeWhen === "any" ? null : state.placeWhen;
+  editState.p_duration = state.placeDuration === "any" ? null : state.placeDuration;
   const single = (name, options, selected) => `<div class="chips">${options.map(([v,label]) =>
     `<button type="button" class="chip${selected===v?" on":""}" data-chip="${name}" data-value="${esc(v)}" data-multi="false" aria-pressed="${selected===v}">${esc(label)}</button>`).join("")}</div>`;
   openSheet(`<div class="sheet-scroll"><h3>Your choices</h3>
     <div class="group-label">What kind of date?</div>${chipRow("p_kinds", PLACE_KINDS, state.placeKinds, true)}
     <div class="group-label">Vibe</div><div class="chips">${PLACE_VIBES.map(([v,label]) =>
       `<button type="button" class="chip${state.placeVibes.includes(v)?" on":""}" data-chip="p_vibes" data-value="${v}" data-multi="true" aria-pressed="${state.placeVibes.includes(v)}">${label}</button>`).join("")}</div>
-    <div class="group-label">Budget</div>${single("p_budget",[["any","Any price"],["0","Free"],["1","zł"],["2","złzł"],["3","złzłzł"]],state.placeBudget)}
-    <div class="group-label">Distance</div>${single("p_distance",[["any","Any distance"],["2","Within 2 km"],["3","Within 3 km"],["5","Within 5 km"]],state.placeDistance)}
-    <div class="group-label">When?</div>${single("p_when",[["any","Any time"],["morning","Morning"],["afternoon","Afternoon"],["evening","Evening"],["weekend","Weekend"]],state.placeWhen)}
-    <div class="group-label">How long?</div>${single("p_duration",[["any","Any length"],["quick","Quick · under 1 hour"],["medium","1–2 hours"],["long","Half day"]],state.placeDuration)}
+    <div class="group-label">Budget</div>${single("p_budget",[["any","Any price"],["0","Free"],["1","zł"],["2","złzł"],["3","złzłzł"]],editState.p_budget)}
+    <div class="group-label">Distance</div>${single("p_distance",[["any","Any distance"],["2","Within 2 km"],["3","Within 3 km"],["5","Within 5 km"]],editState.p_distance)}
+    <div class="group-label">When?</div>${single("p_when",[["any","Any time"],["morning","Morning"],["afternoon","Afternoon"],["evening","Evening"],["weekend","Weekend"]],editState.p_when)}
+    <div class="group-label">How long?</div>${single("p_duration",[["any","Any length"],["quick","Quick · under 1 hour"],["medium","1–2 hours"],["long","Half day"]],editState.p_duration)}
     </div>
     <div class="sheet-foot">
       <button class="btn ghost" data-act="place-filters-clear">Clear all</button>
@@ -1945,10 +1944,12 @@ document.addEventListener("click", async e => {
       chip.classList.toggle("on");
       chip.setAttribute("aria-pressed", chip.classList.contains("on"));
     } else {
-      store[name] = value;
+      const deselect = /^p_/.test(name) && store[name] === value;
+      store[name] = deselect ? null : value;
       chip.parentNode.querySelectorAll(".chip").forEach(c => {
-        c.classList.toggle("on", c === chip);
-        c.setAttribute("aria-pressed", c === chip);
+        const on = !deselect && c === chip;
+        c.classList.toggle("on", on);
+        c.setAttribute("aria-pressed", on);
       });
     }
     if (state.view === "register") updateRegNext();
@@ -2274,23 +2275,23 @@ document.addEventListener("click", async e => {
     "place-filters-apply": () => {
       state.placeKinds = editState.p_kinds || [];
       state.placeVibes = editState.p_vibes || [];
-      state.placeBudget = editState.p_budget || "any";
-      state.placeDistance = editState.p_distance || "any";
-      state.placeWhen = editState.p_when || "any";
-      state.placeDuration = editState.p_duration || "any";
+      state.placeBudget = editState.p_budget || null;
+      state.placeDistance = editState.p_distance || null;
+      state.placeWhen = editState.p_when || null;
+      state.placeDuration = editState.p_duration || null;
       closeSheet(); render();
     },
     "place-filters-clear": () => {
       editState.p_kinds = []; editState.p_vibes = [];
-      editState.p_budget = "any"; editState.p_distance = "any";
-      editState.p_when = "any"; editState.p_duration = "any";
+      editState.p_budget = null; editState.p_distance = null;
+      editState.p_when = null; editState.p_duration = null;
       document.querySelectorAll('[data-chip^="p_"]')
-        .forEach(c => { const on = c.dataset.value === "any"; c.classList.toggle("on", on); c.setAttribute("aria-pressed", on); });
+        .forEach(c => { c.classList.remove("on"); c.setAttribute("aria-pressed", false); });
     },
     "place-clear-all": () => {
       state.placeQuery = ""; state.placeKinds = []; state.placeVibes = [];
-      state.placeBudget = "any"; state.placeDistance = "any";
-      state.placeWhen = "any"; state.placeDuration = "any"; state.placeSavedOnly = false;
+      state.placeBudget = null; state.placeDistance = null;
+      state.placeWhen = null; state.placeDuration = null; state.placeSavedOnly = false;
       render();
     },
     "place-save": () => {

@@ -763,3 +763,19 @@ body.chat-open{overflow:hidden;position:fixed;inset:0;width:100%;overscroll-beha
 .composer textarea{font-size:16px}
 body.kb-open .composer{margin-bottom:10px}
 .sheet-back{top:var(--vvt,0px);height:100dvh;height:var(--vvh,100dvh);bottom:auto}
+
+/* Places/people Filters sheet footer fix (?v=11): footer was position:sticky
+   inside the outer .sheet-scroll (openSheet wraps all html), so it stuck
+   mid-sheet overlapping Budget chips while content scrolled behind it.
+   Now: sheet is a flex column capped to the visual viewport; sheets with a
+   footer make the outer region a non-scrolling flex column, the inner
+   .sheet-scroll is the only scroll area, and .sheet-foot is pinned as a
+   non-scrolling flex child at the bottom. No overlap possible. */
+.sheet{display:flex;flex-direction:column;max-height:calc(var(--vvh,100dvh) - 12px);overflow:hidden}
+.sheet>.sheet-scroll{flex:1 1 auto;min-height:0;overflow-y:auto}
+.sheet.has-foot>.sheet-scroll{overflow:hidden;padding:0;gap:0}
+.sheet.has-foot>.sheet-scroll>.sheet-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;
+  padding:20px 22px 18px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.sheet.has-foot .sheet-foot{position:static;flex:none;z-index:auto;
+  padding:12px 22px calc(14px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--line);background:var(--bg)}

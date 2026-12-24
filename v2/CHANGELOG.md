@@ -8,3 +8,5 @@ Places Send nowrap; Places load error retry; photo chunk failure guard; delete-a
 Swipe permission fix: swipe_profile RPC preferred, insert/update-columns fallback; supabase-007 prepared.
 ## ?v=10 — 2026-12-24
 iPhone chat keyboard fix: chat fixed to visual viewport (offsetTop tracked), body scroll lock in chat, composer pinned above keyboard, sheets follow visual viewport.
+## ?v=11 — 2026-12-24
+Places/people Filters sheet: footer pinned bottom (flex column, inner scroll only), no sticky overlap over Budget chips. Place Budget/Distance/When/How long defaults no longer preselected: no selection means any, Clear resets to none, tapping selected chip deselects.
