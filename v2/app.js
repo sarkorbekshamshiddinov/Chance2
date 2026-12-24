@@ -1,7 +1,7 @@
 "use strict";
 /* Chance Version 2 — connected core.
    Real Supabase auth/profiles/swipe/likes/matches/chat.
-   Real Groups (supabase-004) + Places 175. Voice = later stage.
+   Real Groups (supabase-004) + Places 175 + voice messages (supabase-008).
    Publishable key only — never a service_role key in frontend. */
 const SUPABASE_URL = "https://denkrcmpwsleqvxkqoog.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ZEkjRRrTvWLKOlVNOfDHlA_PfHOL8nh";
@@ -132,7 +132,7 @@ const state = {
   reg: null, crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: null, placeDistance: null, placeWhen: null, placeDuration: null, placeSavedOnly: false,
   likePhotoIdx: {}, busy: {}, sheetMatch: null, sheetPerson: null, sheetPhotoIdx: 0,
   sheetActions: "", sheetPlace: "", placeTarget: null, suppressClickUntil: 0,
-  deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "",
+  deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "", chatDraft: "",
 };
 function applyTheme() {
   const t = localStorage.getItem("chanceV2Theme") || "light";
@@ -157,6 +157,7 @@ window.addEventListener("orientationchange", () => setTimeout(setViewportHeight,
 window.visualViewport?.addEventListener("resize", setViewportHeight);
 window.visualViewport?.addEventListener("scroll", setViewportHeight);
 function resetUserState() {
+  cleanupVoice(); stopVoicePlayer(); signedVoiceUrls.clear();
   if (state.channel && sb) sb.removeChannel(state.channel);
   if (state.groupChannel && sb) sb.removeChannel(state.groupChannel);
   Object.assign(state, {
@@ -1021,15 +1022,13 @@ async function joinGroup(id) {
 }
 async function openGroupChat(g) {
   if (state.groupChannel && sb) { sb.removeChannel(state.groupChannel); state.groupChannel=null; }
-  state.groupChat = g; state.view = "group-chat";
+  cleanupVoice(); state.chatDraft = ""; state.groupChat = g; state.view = "group-chat";
   state.groupMessages = []; state.groupMembers = [];
   render();
   const cleared = Number(localStorage.getItem("chanceV2GroupCleared:" + g.id) || 0);
   const hiddenMsgs = safeJsonSet("chanceV2HiddenGroupMsgs");
   const [{ data: msgs, error: msgErr }, { data: members }] = await Promise.all([
-    sb.from("group_messages")
-      .select("id,group_id,sender_id,kind,body,place_name,place_kind,place_area,place_vibe,created_at")
-      .eq("group_id", g.id).order("created_at", { ascending: false }).limit(300),
+    selectGroupMessages(g.id),
     sb.from("group_members").select("user_id,role,status")
       .eq("group_id", g.id).eq("status", "joined"),
   ]);
@@ -1095,10 +1094,10 @@ function viewGroupChat() {
     const sep = dateSeparator(m.created_at, prev); prev = m.created_at;
     const knownPlace = m.kind === "place" && PLACES.some(x => x.name === m.place_name);
     if (m.kind === "place" && !PLACES.length) ensurePlaces().then(()=>{const p=placeByName(m.place_name); if(p) ensurePlacePhotos([p]); if(state.view==="group-chat") render();}).catch(()=>{});
-    return `${sep}<div class="bubble ${m.sender_id===state.user.id?"me":"them"}${knownPlace?" place-bubble":""}"
+    return `${sep}<div class="bubble ${m.sender_id===state.user.id?"me":"them"}${knownPlace?" place-bubble":""}${m.kind==="voice"?" voice-bubble":""}"
       data-msg-id="${esc(m.id)}" data-sender="${esc(m.sender_id)}" ${knownPlace ? `tabindex="0" data-act="place" data-name="${esc(m.place_name)}"` : ""}>
       ${m.sender_id!==state.user.id ? `<b class="bubble-name">${esc(groupMemberName(m.sender_id))}</b>` : ""}
-      ${knownPlace ? placeBubbleInner(m.place_name) : esc(m.body)}
+      ${knownPlace ? placeBubbleInner(m.place_name) : m.kind==="voice" ? voiceBubbleInner(m) : esc(m.body)}
       <time>${new Date(m.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>`;
   }).join("");
   return `<main class="chat">
@@ -1115,11 +1114,7 @@ function viewGroupChat() {
         : msgs.length ? msgsHtml : `<div class="empty"><div class="big">Say hello</div></div>`}
     </div>
     ${ended ? `<div class="composer ended-composer"><p class="note" style="flex:1">This group ended.</p></div>`
-    : `<form class="composer" id="group-composer">
-      <button class="icon-btn" type="button" data-act="group-plus" aria-label="Date place">＋</button>
-      <textarea id="chat-input" rows="1" maxlength="2000" placeholder="Message…" enterkeyhint="send"></textarea>
-      <button class="send" type="submit" aria-label="Send">↑</button>
-    </form>`}</main>`;
+    : composerHtml(true)}</main>`;
 }
 async function sendGroupMessage() {
   const groupRef = state.groupChat;
@@ -1318,10 +1313,16 @@ async function loadMatches() {
   if (peopleErr) state.matchesError = peopleErr.message || "Could not load chats.";
   const byId = Object.fromEntries((people || []).map(p => [p.id, p]));
   const allIds = unique.flatMap(m => m.matchIds);
-  const { data: msgs, error: msgErr } = await sb.from("messages")
-    .select("id,match_id,body,created_at,sender_id")
+  let { data: msgs, error: msgErr } = await sb.from("messages")
+    .select("id,match_id,body,message_type,created_at,sender_id")
     .in("match_id", allIds)
     .order("created_at", { ascending: false }).limit(1000);
+  if (msgErr && /column|schema cache/i.test(msgErr.message || "")) {
+    ({ data: msgs, error: msgErr } = await sb.from("messages")
+      .select("id,match_id,body,created_at,sender_id")
+      .in("match_id", allIds)
+      .order("created_at", { ascending: false }).limit(1000));
+  }
   const idToOther = {};
   unique.forEach(m => m.matchIds.forEach(id => { idToOther[id] = m.otherId; }));
   if (msgErr) state.matchesError = msgErr.message || "Could not load chat previews.";
@@ -1410,7 +1411,7 @@ function viewMatches() {
       ${thumb(m.person)}
       <span class="row-main"><span class="row-name">${esc(m.person.first_name)}${m.person.age ? `, ${esc(m.person.age)}` : ""}
         ${m.person.verified?'<span class="verified">✓</span>':""}${unread?'<span class="unread-dot" aria-label="Unread"></span>':""}</span>
-      <span class="row-sub">${esc(m.last ? (m.last.sender_id===state.user.id ? "You: " : "") + m.last.body : "Matched — say hello")}</span></span>
+      <span class="row-sub">${esc(m.last ? (m.last.sender_id===state.user.id ? "You: " : "") + (m.last.message_type === "voice" ? "🎤 Voice message" : m.last.body || "") : "Matched — say hello")}</span></span>
       <span class="row-sub">${m.last ? when(m.last.created_at) : ""}</span>
     </button>
     <button class="icon-btn" data-act="chat-row-menu" data-id="${esc(m.matchId)}" aria-label="Chat options">⋯</button>
@@ -1426,6 +1427,365 @@ async function likeBack(personId, isLike) {
   if (isLike) { await loadMatches(); checkMatch(p); setTimeout(() => checkMatch(p), 1400); }
 }
 
+/* ---------------- Voice messages (Stage 3, supabase-008) ----------------
+   Private bucket "voice-messages"; path match/<id>/<uid>/<file> or
+   group/<id>/<uid>/<file>; playback via signed URL. Before SQL008 runs,
+   selects fall back to old columns and sending explains voice is not
+   switched on yet — the recording is kept for retry, never faked. */
+const VOICE_MAX_SECONDS = 120, VOICE_WARN_SECONDS = 110;
+const MSG_COLS = "id,match_id,sender_id,body,message_type,audio_path,duration_seconds,created_at";
+const MSG_COLS_OLD = "id,match_id,sender_id,body,created_at";
+const GROUP_MSG_COLS = "id,group_id,sender_id,kind,body,place_name,place_kind,place_area,place_vibe,audio_path,duration_seconds,created_at";
+const GROUP_MSG_COLS_OLD = "id,group_id,sender_id,kind,body,place_name,place_kind,place_area,place_vibe,created_at";
+async function selectMessages(ids) {
+  let res = await sb.from("messages").select(MSG_COLS)
+    .in("match_id", ids).order("created_at", { ascending: false }).limit(500);
+  if (res.error && /column|schema cache/i.test(res.error.message || ""))
+    res = await sb.from("messages").select(MSG_COLS_OLD)
+      .in("match_id", ids).order("created_at", { ascending: false }).limit(500);
+  return res;
+}
+async function selectGroupMessages(groupId) {
+  let res = await sb.from("group_messages").select(GROUP_MSG_COLS)
+    .eq("group_id", groupId).order("created_at", { ascending: false }).limit(300);
+  if (res.error && /column|schema cache/i.test(res.error.message || ""))
+    res = await sb.from("group_messages").select(GROUP_MSG_COLS_OLD)
+      .eq("group_id", groupId).order("created_at", { ascending: false }).limit(300);
+  return res;
+}
+const MIC_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
+const fmtVoiceTime = sec => {
+  sec = Math.max(0, Math.round(sec || 0));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+};
+function voiceBars(seed, count = 22) {
+  let h = 0; const str = String(seed || "voice");
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  return Array.from({ length: count }, (_, i) => {
+    h = (h * 1103515245 + 12345) >>> 0;
+    const height = 6 + (h % 17);
+    return `<i style="height:${height}px" data-bar="${i}"></i>`;
+  }).join("");
+}
+let voiceRec = null;        // recording / preview / sending / error state
+let voicePlayer = { id: null, audio: null, playing: false };
+let voicePreviewAudio = null;
+const signedVoiceUrls = new Map();  // audio_path -> {url, exp}
+const voiceSpeeds = {};             // message id -> 1 | 1.5 | 2
+function voiceContext(isGroup) {
+  return isGroup
+    ? { type: "group", id: state.groupChat?.id, ref: state.groupChat }
+    : { type: "match", id: state.chat?.matchId, ref: state.chat };
+}
+function voiceForThisChat(isGroup) {
+  if (!voiceRec) return false;
+  const ctx = voiceContext(isGroup);
+  return voiceRec.ctx.type === ctx.type && voiceRec.ctx.id === ctx.id;
+}
+function composerHtml(isGroup) {
+  if (voiceForThisChat(isGroup)) {
+    const v = voiceRec;
+    if (v.phase === "recording") return `<div class="composer voice-composer" role="group" aria-label="Recording voice message">
+      <span class="voice-dot" aria-hidden="true"></span>
+      <span class="voice-timer" id="voice-timer">0:00</span>
+      <span class="voice-wave live" id="voice-wave" aria-hidden="true">${voiceBars("live")}</span>
+      <button class="btn ghost small" type="button" data-act="voice-cancel">Cancel</button>
+      <button class="send voice-stop" type="button" data-act="voice-stop" aria-label="Stop recording">■</button>
+    </div>`;
+    if (v.phase === "sending") return `<div class="composer voice-composer" role="status">
+      <span class="spinner small" aria-hidden="true"></span>
+      <span class="voice-status">Sending voice…</span>
+    </div>`;
+    const playing = voicePreviewAudio && !voicePreviewAudio.paused;
+    return `<div class="composer voice-composer" role="group" aria-label="Voice message preview">
+      <button class="voice-play" type="button" data-act="voice-preview-play"
+        aria-label="${playing ? "Pause" : "Play"} preview">${playing ? "❚❚" : "▶"}</button>
+      <span class="voice-wave" aria-hidden="true">${voiceBars("preview" + v.duration)}</span>
+      <span class="voice-timer">${fmtVoiceTime(v.duration)}</span>
+      ${v.phase === "error" ? `<span class="voice-error">${esc(v.error)}</span>` : ""}
+      <button class="btn ghost small" type="button" data-act="voice-cancel">Cancel</button>
+      <button class="btn primary small voice-send" type="button" data-act="voice-send">${v.phase === "error" ? "Retry" : "Send voice"}</button>
+    </div>`;
+  }
+  return `<form class="composer" id="${isGroup ? "group-composer" : "composer"}">
+    <button class="icon-btn" type="button" data-act="${isGroup ? "group-plus" : "chat-plus"}" aria-label="Date place">＋</button>
+    <textarea id="chat-input" rows="1" maxlength="2000" placeholder="Message…" enterkeyhint="send">${esc(state.chatDraft || "")}</textarea>
+    <button class="icon-btn voice-mic" type="button" data-act="voice-start" data-group="${isGroup ? 1 : 0}" aria-label="Record voice message">${MIC_ICON}</button>
+    <button class="send" type="submit" aria-label="Send">↑</button>
+  </form>`;
+}
+function voiceBubbleInner(m) {
+  const playing = voicePlayer.id === m.id && voicePlayer.playing;
+  const speed = voiceSpeeds[m.id] || 1;
+  return `<span class="voice-row" data-voice-bubble="${esc(m.id)}">
+    <button class="voice-play" type="button" data-act="voice-play" data-id="${esc(m.id)}"
+      aria-label="${playing ? "Pause" : "Play"} voice message">${playing ? "❚❚" : "▶"}</button>
+    <span class="voice-wave" aria-hidden="true">${voiceBars(m.id)}</span>
+    <span class="voice-dur" data-voice-dur>${fmtVoiceTime(m.duration_seconds)}</span>
+    <button class="voice-speed" type="button" data-act="voice-speed" data-id="${esc(m.id)}"
+      aria-label="Playback speed">${speed}×</button>
+  </span>`;
+}
+function pickVoiceMime() {
+  if (typeof MediaRecorder === "undefined") return null;
+  const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4",
+                      "audio/ogg;codecs=opus", "audio/ogg", ""];
+  for (const mime of candidates) {
+    if (!mime || MediaRecorder.isTypeSupported(mime)) return mime;
+  }
+  return null;
+}
+async function startVoice(isGroup) {
+  if (voiceRec) return;
+  const ctx = voiceContext(isGroup);
+  if (!ctx.id) return;
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    return toast("Voice recording is not supported in this browser.");
+  }
+  const mime = pickVoiceMime();
+  if (mime === null) return toast("Voice recording is not supported in this browser.");
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    return toast(err?.name === "NotAllowedError" || err?.name === "SecurityError"
+      ? "Microphone blocked. Allow microphone in your browser settings."
+      : "Microphone not available.");
+  }
+  if (voiceRec) { stream.getTracks().forEach(t => t.stop()); return; }
+  state.chatDraft = $("#chat-input")?.value || "";
+  const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  voiceRec = {
+    phase: "recording", ctx, recorder, stream, chunks: [],
+    mime: recorder.mimeType || mime || "audio/webm",
+    startedAt: Date.now(), elapsed: 0, timer: null,
+    blob: null, url: null, duration: 0, error: "", cancelled: false,
+    analyser: null, audioCtx: null,
+  };
+  recorder.ondataavailable = e => { if (e.data?.size) voiceRec?.chunks.push(e.data); };
+  recorder.onstop = finishVoiceRecording;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      voiceRec.audioCtx = new AC();
+      const source = voiceRec.audioCtx.createMediaStreamSource(stream);
+      voiceRec.analyser = voiceRec.audioCtx.createAnalyser();
+      voiceRec.analyser.fftSize = 64;
+      source.connect(voiceRec.analyser);
+    }
+  } catch { voiceRec.analyser = null; }
+  recorder.start(250);
+  voiceRec.timer = setInterval(tickVoice, 200);
+  render();
+}
+function tickVoice() {
+  const v = voiceRec;
+  if (!v || v.phase !== "recording") return;
+  v.elapsed = (Date.now() - v.startedAt) / 1000;
+  const timerEl = $("#voice-timer");
+  if (timerEl) {
+    const warn = v.elapsed >= VOICE_WARN_SECONDS;
+    timerEl.textContent = fmtVoiceTime(v.elapsed) +
+      (warn ? ` · ${Math.max(0, Math.ceil(VOICE_MAX_SECONDS - v.elapsed))}s left` : "");
+    timerEl.classList.toggle("warn", warn);
+  }
+  const wave = $("#voice-wave");
+  if (wave) {
+    const bars = wave.querySelectorAll("i");
+    let levels = null;
+    if (v.analyser) {
+      const data = new Uint8Array(v.analyser.frequencyBinCount);
+      v.analyser.getByteFrequencyData(data);
+      levels = bars.length ? Array.from(bars, (_, i) =>
+        data[Math.floor(i / bars.length * data.length)] / 255) : null;
+    }
+    bars.forEach((bar, i) => {
+      const level = levels ? levels[i]
+        : 0.35 + 0.3 * Math.abs(Math.sin(Date.now() / 280 + i * 0.7));
+      bar.style.height = `${5 + Math.round(level * 20)}px`;
+    });
+  }
+  if (v.elapsed >= VOICE_MAX_SECONDS) stopVoiceRecording();
+}
+function stopVoiceRecording() {
+  const v = voiceRec;
+  if (!v || v.phase !== "recording") return;
+  v.elapsed = Math.min((Date.now() - v.startedAt) / 1000, VOICE_MAX_SECONDS);
+  clearInterval(v.timer);
+  if (v.recorder.state !== "inactive") v.recorder.stop();
+  else finishVoiceRecording();
+}
+function finishVoiceRecording() {
+  const v = voiceRec;
+  if (!v) return;
+  v.stream?.getTracks().forEach(t => t.stop());
+  v.audioCtx?.close().catch(() => {});
+  if (v.cancelled) { voiceRec = null; render(); return; }
+  v.blob = new Blob(v.chunks, { type: v.mime.split(";")[0] });
+  v.duration = Math.max(1, Math.min(VOICE_MAX_SECONDS, Math.round(v.elapsed)));
+  if (v.elapsed < 0.6 || !v.blob.size) {
+    voiceRec = null; render();
+    return toast("Too short. Tap the mic and speak a little longer.");
+  }
+  v.url = URL.createObjectURL(v.blob);
+  v.phase = "preview";
+  render();
+}
+function cancelVoice() {
+  const v = voiceRec;
+  if (!v) return;
+  if (v.phase === "sending") return;
+  v.cancelled = true;
+  clearInterval(v.timer);
+  if (voicePreviewAudio) { voicePreviewAudio.pause(); voicePreviewAudio = null; }
+  if (v.phase === "recording" && v.recorder.state !== "inactive") v.recorder.stop();
+  else {
+    v.stream?.getTracks().forEach(t => t.stop());
+    if (v.url) URL.revokeObjectURL(v.url);
+    voiceRec = null; render();
+  }
+}
+function cleanupVoice() {
+  const v = voiceRec;
+  if (!v) return;
+  v.cancelled = true;
+  clearInterval(v.timer);
+  if (voicePreviewAudio) { voicePreviewAudio.pause(); voicePreviewAudio = null; }
+  try { if (v.recorder?.state !== "inactive") v.recorder.stop(); } catch {}
+  v.stream?.getTracks().forEach(t => t.stop());
+  v.audioCtx?.close().catch(() => {});
+  if (v.url) URL.revokeObjectURL(v.url);
+  voiceRec = null;
+}
+function toggleVoicePreview() {
+  const v = voiceRec;
+  if (!v?.url) return;
+  stopVoicePlayer();
+  if (!voicePreviewAudio) {
+    voicePreviewAudio = new Audio(v.url);
+    voicePreviewAudio.onended = () => { if (voiceRec) render(); };
+  }
+  if (voicePreviewAudio.paused) voicePreviewAudio.play().catch(() => toast("Could not play preview."));
+  else voicePreviewAudio.pause();
+  render();
+}
+async function sendVoice() {
+  const v = voiceRec;
+  if (!v?.blob || v.phase === "sending") return;
+  if (voicePreviewAudio) { voicePreviewAudio.pause(); voicePreviewAudio = null; }
+  v.phase = "sending"; v.error = "";
+  render();
+  const ext = /mp4/.test(v.mime) ? "m4a" : /ogg/.test(v.mime) ? "ogg" : "webm";
+  const path = `${v.ctx.type}/${v.ctx.id}/${state.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
+  let uploaded = false;
+  try {
+    const { error: upError } = await sb.storage.from("voice-messages")
+      .upload(path, v.blob, { contentType: v.mime.split(";")[0], upsert: false });
+    if (upError) throw upError;
+    uploaded = true;
+    const rpc = v.ctx.type === "group" ? "send_group_voice" : "send_voice_message";
+    const args = v.ctx.type === "group"
+      ? { p_group_id: v.ctx.id, p_audio_path: path, p_duration_seconds: v.duration }
+      : { p_match_id: v.ctx.id, p_audio_path: path, p_duration_seconds: v.duration };
+    const { data: msgId, error: rpcError } = await sb.rpc(rpc, args);
+    if (rpcError) throw rpcError;
+    const msg = v.ctx.type === "group"
+      ? { id: msgId, group_id: v.ctx.id, sender_id: state.user.id, kind: "voice",
+          body: null, audio_path: path, duration_seconds: v.duration,
+          created_at: new Date().toISOString() }
+      : { id: msgId, match_id: v.ctx.id, sender_id: state.user.id, message_type: "voice",
+          body: null, audio_path: path, duration_seconds: v.duration,
+          created_at: new Date().toISOString() };
+    signedVoiceUrls.set(path, { url: v.url, exp: Date.now() + 3600e3 });
+    const list = v.ctx.type === "group" ? state.groupMessages : state.messages;
+    const stillHere = v.ctx.type === "group"
+      ? state.groupChat === v.ctx.ref : state.chat === v.ctx.ref;
+    if (stillHere && !list.some(m => m.id === msg.id)) {
+      list.push(msg);
+      list.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    }
+    voiceRec = null;
+    state.chatDraft = "";
+    render(); scrollChat();
+    if (v.ctx.type === "match") loadMatches();
+  } catch (err) {
+    if (uploaded) sb.storage.from("voice-messages").remove([path]).catch(() => {});
+    if (!voiceRec) return;
+    v.phase = "error";
+    v.error = /bucket not found|function|schema cache|does not exist/i.test(err?.message || "")
+      ? "Voice messages are not switched on yet."
+      : /blocked/i.test(err?.message || "") ? "You cannot message this person."
+      : /ended/i.test(err?.message || "") ? "This group ended."
+      : "Voice not sent. Check connection and retry.";
+    render();
+  }
+}
+async function signedVoiceUrl(path) {
+  const cached = signedVoiceUrls.get(path);
+  if (cached && cached.exp > Date.now()) return cached.url;
+  const { data, error } = await sb.storage.from("voice-messages")
+    .createSignedUrl(path, 3600);
+  if (error || !data?.signedUrl) throw error || new Error("no signed url");
+  signedVoiceUrls.set(path, { url: data.signedUrl, exp: Date.now() + 3500e3 });
+  return data.signedUrl;
+}
+function stopVoicePlayer() {
+  if (voicePlayer.audio) { voicePlayer.audio.pause(); }
+  voicePlayer = { id: null, audio: null, playing: false };
+}
+async function toggleVoicePlay(msgId) {
+  const msg = [...state.messages, ...state.groupMessages].find(m => m.id === msgId);
+  if (!msg?.audio_path) return;
+  if (voicePreviewAudio) { voicePreviewAudio.pause(); }
+  if (voicePlayer.id === msgId && voicePlayer.audio) {
+    if (voicePlayer.audio.paused) {
+      voicePlayer.audio.play().catch(() => toast("Could not play voice message."));
+      voicePlayer.playing = true;
+    } else {
+      voicePlayer.audio.pause();
+      voicePlayer.playing = false;
+    }
+    render();
+    return;
+  }
+  stopVoicePlayer();
+  let url;
+  try {
+    url = await signedVoiceUrl(msg.audio_path);
+  } catch {
+    return toast("Voice message could not load. Try again.");
+  }
+  const audio = new Audio(url);
+  audio.playbackRate = voiceSpeeds[msgId] || 1;
+  voicePlayer = { id: msgId, audio, playing: true };
+  audio.ontimeupdate = () => {
+    const row = document.querySelector(`[data-voice-bubble="${msgId}"]`);
+    if (!row || !audio.duration) return;
+    const ratio = audio.currentTime / audio.duration;
+    row.querySelectorAll(".voice-wave i").forEach((bar, i, bars) =>
+      bar.classList.toggle("on", i / bars.length <= ratio));
+    const dur = row.querySelector("[data-voice-dur]");
+    if (dur) dur.textContent = fmtVoiceTime(audio.currentTime);
+  };
+  audio.onended = () => { voicePlayer.playing = false; render(); };
+  audio.onerror = () => {
+    signedVoiceUrls.delete(msg.audio_path);
+    voicePlayer.playing = false;
+    toast("Voice message could not load. Try again.");
+    render();
+  };
+  audio.play().catch(() => { voicePlayer.playing = false; render(); });
+  render();
+}
+function cycleVoiceSpeed(msgId) {
+  const order = [1, 1.5, 2];
+  const next = order[(order.indexOf(voiceSpeeds[msgId] || 1) + 1) % order.length];
+  voiceSpeeds[msgId] = next;
+  if (voicePlayer.id === msgId && voicePlayer.audio)
+    voicePlayer.audio.playbackRate = next;
+  render();
+}
+
 /* ---------------- Chat ---------------- */
 async function openChat(matchId) {
   const match = typeof matchId === "object" ? matchId
@@ -1433,15 +1793,13 @@ async function openChat(matchId) {
   if (!match || state.blockedIds.has(match.person?.id)) return;
   if (state.channel && sb) { sb.removeChannel(state.channel); state.channel=null; }
   state.sheetMatch = null;
-  state.chat = match; state.view = "chat"; state.messages = []; state.chatError = "";
+  cleanupVoice(); state.chatDraft = ""; state.chat = match; state.view = "chat"; state.messages = []; state.chatError = "";
   localStorage.setItem("chanceV2Seen:" + match.matchId, String(Date.now()));
   render();
   const chatRef = state.chat;
   const ids = chatRef.matchIds || [chatRef.matchId];
   const hidden = safeJsonSet("chanceV2HiddenMsgs");
-  const { data, error } = await sb.from("messages")
-    .select("id,match_id,sender_id,body,created_at")
-    .in("match_id", ids).order("created_at", { ascending: false }).limit(500);
+  const { data, error } = await selectMessages(ids);
   if (state.chat !== chatRef || state.view !== "chat") return;
   if (error) state.chatError = error.message || "Could not load messages.";
   else state.messages = [...(data || [])].reverse().filter(m => !hidden.has(m.id));
@@ -1478,10 +1836,10 @@ function viewChat() {
     const place = /^📍 Date place: (.+)$/.exec(m.body || "");
     const knownPlace = place && PLACES.some(x => x.name === place[1]);
     if (place && !PLACES.length) ensurePlaces().then(()=>{const p=placeByName(place[1]); if(p) ensurePlacePhotos([p]); if(state.view==="chat") render();}).catch(()=>{});
-    return `${sep}<div class="bubble ${m.sender_id===state.user.id?"me":"them"}${knownPlace?" place-bubble":""}"
+    return `${sep}<div class="bubble ${m.sender_id===state.user.id?"me":"them"}${knownPlace?" place-bubble":""}${m.message_type==="voice"?" voice-bubble":""}"
       data-msg-id="${esc(m.id)}" data-sender="${esc(m.sender_id)}"
       ${knownPlace ? `tabindex="0" data-act="place" data-name="${esc(place[1])}"` : ""}>
-      ${knownPlace ? placeBubbleInner(place[1]) : esc(m.body)}
+      ${knownPlace ? placeBubbleInner(place[1]) : m.message_type==="voice" ? voiceBubbleInner(m) : esc(m.body)}
       <time>${new Date(m.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>`;
   }).join("");
   return `<main class="chat">
@@ -1497,11 +1855,7 @@ function viewChat() {
       ${state.chatError ? `<div class="empty"><div class="big">Could not load messages</div><p class="note">${esc(state.chatError)}</p></div>`
         : state.messages.length ? msgsHtml : `<div class="empty"><div class="big">Say hello</div></div>`}
     </div>
-    <form class="composer" id="composer">
-      <button class="icon-btn" type="button" data-act="chat-plus" aria-label="Date place">＋</button>
-      <textarea id="chat-input" rows="1" maxlength="2000" placeholder="Message…" enterkeyhint="send"></textarea>
-      <button class="send" type="submit" aria-label="Send">↑</button>
-    </form></main>`;
+    ${composerHtml(false)}</main>`;
 }
 async function sendMessage() {
   const chatRef = state.chat;
@@ -1816,6 +2170,7 @@ function groupMessageMenu(msgId, senderId) {
 function chatMessageMenu(msgId, senderId) {
   const own = senderId === state.user.id;
   openSheet(`<h3>${own ? "Your message" : esc(state.chat.person.first_name)}</h3>
+    ${own ? `<button class="menu-row danger" data-act="chat-msg-delete" data-id="${msgId}">Delete for everyone</button>` : ""}
     <button class="menu-row" data-act="chat-msg-hide" data-id="${msgId}">Delete for me</button>
     ${!own ? `<button class="menu-row" data-act="chat-report">Report spam</button>
     <button class="menu-row danger" data-act="chat-block">Block</button>` : ""}
@@ -2030,7 +2385,7 @@ document.addEventListener("click", async e => {
       state.groupMembers = state.groupMembers.filter(m => m.user_id !== el.dataset.id);
       groupInfoSheet(); toast("Member removed");
     },
-    "group-chat-back": () => { if (state.groupChannel && sb) { sb.removeChannel(state.groupChannel); state.groupChannel=null; } state.view = "app"; state.tab = "groups"; render(); loadGroups(); },
+    "group-chat-back": () => { cleanupVoice(); if (state.groupChannel && sb) { sb.removeChannel(state.groupChannel); state.groupChannel=null; } state.view = "app"; state.tab = "groups"; render(); loadGroups(); },
     "group-info": () => groupInfoSheet(),
     "group-member": () => { const m = state.groupMembers.find(x => x.user_id === el.dataset.id); if (m) profileSheet(m.person); },
     "group-chat-menu": () => groupMenuSheet(state.groupChat, true),
@@ -2089,8 +2444,11 @@ document.addEventListener("click", async e => {
       closeSheet(); toast("Report sent. Thank you.");
     },
     "group-msg-delete": async () => {
+      const msg = state.groupMessages.find(m => m.id === el.dataset.id);
       const { error } = await sb.from("group_messages").delete().eq("id", el.dataset.id);
       if (error) return toast(error.message);
+      if (msg?.audio_path) { signedVoiceUrls.delete(msg.audio_path);
+        sb.storage.from("voice-messages").remove([msg.audio_path]).catch(() => {}); }
       state.groupMessages = state.groupMessages.filter(m => m.id !== el.dataset.id);
       closeSheet(); render();
     },
@@ -2215,7 +2573,7 @@ document.addEventListener("click", async e => {
       render();
     },
     "open-chat": () => openChat(el.dataset.id),
-    "chat-back": () => { if (state.channel && sb) { sb.removeChannel(state.channel); state.channel=null; } if (state.chat?.last) {} state.view = "app"; state.tab = "matches"; render(); loadMatches(); },
+    "chat-back": () => { cleanupVoice(); if (state.channel && sb) { sb.removeChannel(state.channel); state.channel=null; } state.view = "app"; state.tab = "matches"; render(); loadMatches(); },
     "chat-profile": () => profileSheet(state.chat.person),
     "chat-menu": () => chatMenuSheet(),
     "chat-delete": () => openSheet(`<h3>Delete chat?</h3>
@@ -2252,6 +2610,23 @@ document.addEventListener("click", async e => {
       }
       loadMatches();
     },
+    "chat-msg-delete": async () => {
+      const msg = state.messages.find(m => m.id === el.dataset.id);
+      const { error } = await sb.from("messages").delete().eq("id", el.dataset.id);
+      if (error) return toast(/policy|permission/i.test(error.message || "")
+        ? "Delete is not ready yet." : error.message);
+      if (msg?.audio_path) { signedVoiceUrls.delete(msg.audio_path);
+        sb.storage.from("voice-messages").remove([msg.audio_path]).catch(() => {}); }
+      state.messages = state.messages.filter(m => m.id !== el.dataset.id);
+      closeSheet(); render(); loadMatches();
+    },
+    "voice-start": () => startVoice(el.dataset.group === "1"),
+    "voice-stop": () => stopVoiceRecording(),
+    "voice-cancel": () => cancelVoice(),
+    "voice-preview-play": () => toggleVoicePreview(),
+    "voice-send": () => sendVoice(),
+    "voice-play": () => toggleVoicePlay(el.dataset.id),
+    "voice-speed": () => cycleVoiceSpeed(el.dataset.id),
     "chat-msg-hide": () => {
       const hidden = safeJsonSet("chanceV2HiddenMsgs");
       hidden.add(el.dataset.id);
@@ -2319,6 +2694,7 @@ document.addEventListener("click", async e => {
     "group-remove-member","visibility","logout","delete-confirm","edit-save",
     "chat-delete-confirm","chat-block","chat-row-block","sheet-block","group-msg-block",
     "report-reason","like-back","like-pass","like-profile-pass","like-profile-back",
+    "voice-send","chat-msg-delete",
   ]);
   if (guarded.has(act)) el.disabled = true;
   try {

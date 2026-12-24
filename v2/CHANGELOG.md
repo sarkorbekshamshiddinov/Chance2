@@ -1,4 +1,6 @@
 # Changelog
+## ?v=12 — 2026-12-24
+Stage 3 voice messages: mic in match + group composer (chat + stays Date place only), tap record with permission, red dot/timer/live waveform, Cancel, stop to preview play, Send voice, max 2:00 with warning at 1:50 and auto-stop, Safari mp4 mime fallback, voice bubble play/pause + waveform progress + duration + 1/1.5/2x speed, signed-URL playback from private bucket, realtime, long-press Delete for everyone (own) cleans storage, mic-denied/unsupported/upload-fail retry states. supabase-008-voice.sql prepared, NOT run: private voice-messages bucket, path-scoped storage RLS (match/group participants only), message_type/kind voice shape constraints, send_voice_message/send_group_voice RPCs validating participant/member/block/ended/duration/path. Frontend graceful before SQL008 (fallback selects; send explains not switched on, keeps recording for retry).
 ## ?v=8 — 2026-12-24
 Places Send nowrap; Places load error retry; photo chunk failure guard; delete-account storage cleanup; Supabase JS pinned 2.121.0; engineering docs; SQL006 prepared not run.
 ## ?v=7 — Places 175 exactly, lazy catalogue/photos, commit 33baac7.

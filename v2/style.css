@@ -779,3 +779,41 @@ body.kb-open .composer{margin-bottom:10px}
 .sheet.has-foot .sheet-foot{position:static;flex:none;z-index:auto;
   padding:12px 22px calc(14px + env(safe-area-inset-bottom));
   border-top:1px solid var(--line);background:var(--bg)}
+
+/* Voice messages (Stage 3, ?v=12): mic in composer, recording bar,
+   preview, voice bubble. Chat + stays Date place only. */
+.composer .voice-mic{color:var(--terra-deep)}
+.voice-composer{align-items:center;min-height:68px;flex-wrap:wrap}
+.voice-dot{width:12px;height:12px;border-radius:50%;background:#D64541;flex:none;
+  animation:voice-pulse 1.2s ease-in-out infinite}
+@keyframes voice-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.voice-timer{font-weight:800;font-variant-numeric:tabular-nums;flex:none;min-width:38px}
+.voice-timer.warn{color:#D64541}
+.voice-wave{display:flex;align-items:center;gap:2.5px;flex:1;min-width:0;height:28px;overflow:hidden}
+.voice-wave i{width:3px;border-radius:99px;background:currentColor;opacity:.35;flex:none;
+  transition:height .18s ease}
+.voice-wave i.on{opacity:1}
+.voice-composer .voice-wave{color:var(--terra-deep)}
+.voice-composer .btn{flex:none;white-space:nowrap}
+.voice-stop{font-size:16px}
+.voice-status{font-weight:700;color:var(--muted)}
+.voice-error{flex:1 1 100%;order:5;font-size:13px;font-weight:700;color:#D64541}
+.spinner.small{width:22px;height:22px;flex:none}
+.voice-bubble{min-width:min(250px,78vw)}
+.voice-row{display:flex;align-items:center;gap:9px}
+.voice-play{width:44px;height:44px;border-radius:50%;flex:none;border:none;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;font-size:15px;
+  background:var(--terra);color:#FFF6EC}
+.bubble.me .voice-play{background:rgba(255,246,236,.92);color:var(--terra-deep)}
+html[data-theme="cocoa"] .voice-play,html[data-theme="black"] .voice-play{color:#2A1710}
+html[data-theme="cocoa"] .bubble.me .voice-play,html[data-theme="black"] .bubble.me .voice-play{background:rgba(42,23,16,.85);color:#F6D9C8}
+.voice-row .voice-wave{flex:1}
+.voice-dur{font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;flex:none;opacity:.85}
+.voice-speed{min-width:44px;height:44px;border-radius:999px;flex:none;cursor:pointer;
+  border:1px solid currentColor;background:transparent;color:inherit;
+  font-size:12px;font-weight:900;opacity:.85}
+@media(max-width:380px){
+  .voice-composer{gap:7px}
+  .voice-composer .btn{padding-left:10px;padding-right:10px}
+  .voice-bubble{min-width:min(225px,80vw)}
+}

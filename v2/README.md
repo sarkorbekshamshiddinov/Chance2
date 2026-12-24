@@ -66,7 +66,10 @@ create/join/chat test work.
 
 ## Honest visualization gaps (next stages)
 
-- Voice messages, 5 languages, first-time hints, live-photo
+- Voice messages are built (?v=12) but need supabase-008 run
+  in Supabase before sending works; before that the mic records
+  and honestly says voice is not switched on yet.
+- 5 languages, first-time hints, live-photo
   verification, notifications, feedback, snooze,
   prompts/music/lifestyle completion, upload slots/max-6/quality
   warnings/photo management, ambient edge-colour blend, book
