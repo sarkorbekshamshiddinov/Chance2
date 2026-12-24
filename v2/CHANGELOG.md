@@ -1,4 +1,6 @@
 # Changelog
+## Docs — 2026-12-24
+VERIFICATION_REVIEW.md added: founder manual-review guide for live-photo verification (pending queue query, private verification-live photo in dashboard Storage, compare with main_photo_url/current avatar, pose check, approve/reject via decide_verification in SQL Editor, delete live photo + mark_verification_photo_deleted, verify result, privacy/security rules — no service_role key anywhere). Docs only, app stays ?v=25.
 ## ?v=25 — 2026-12-24
 Verification camera desktop fix (founder screenshot: live preview huge full-width, Cancel/Take live photo below the fold). Root cause: .verify-video was width:100% with 3/4 aspect inside the 720px desktop edit column. Camera and captured preview are now a centred portrait stage: width min(420px, 100%, 43.5dvh), max-width 420px, max-height 60dvh (43.5dvh width at 3/4 = 58dvh tall), object-fit cover, pose centred above, controls directly below, compact verification page spacing so pose + preview + buttons fit without scrolling on phone and computer. Preview image is mirrored like the live camera (natural mirror); the submitted photo itself is unchanged. Regression 151/151.
 ## ?v=24 — 2026-12-24
