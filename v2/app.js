@@ -536,12 +536,16 @@ function clampCrop() {
   img.style.transform = `translate(-50%,-50%) translate(${c.x}px,${c.y}px)`;
 }
 
-/* Any-picture upload: accept every image the browser can decode
-   (JPEG/PNG/WebP/HEIC/HEIF/AVIF/GIF/BMP/TIFF/JFIF/SVG...), normalize to
-   JPEG in-browser. EXIF orientation applied, EXIF/location stripped.
-   HEIC that the browser cannot decode falls back to heic2any, lazy-loaded
-   pinned, only for HEIC/HEIF files. */
-const PHOTO_MAX_BYTES = 25*1024*1024;
+/* Any-picture upload: flagship originals can exceed 25 MB, so accept up to
+   100 MB, decode/downscale in-browser to max 2400px, then encode JPEG
+   adaptively under 2 MB. The original is never uploaded: crop output is
+   900x1200 JPEG, also adaptively encoded. EXIF orientation is applied and
+   EXIF/location stripped. HEIC the browser cannot decode falls back to
+   heic2any, lazy-loaded pinned, only for HEIC/HEIF files. */
+const PHOTO_MAX_BYTES = 100*1024*1024;
+const PHOTO_TARGET_BYTES = 2*1024*1024;
+const PHOTO_MAX_EDGE = 2400;
+const PHOTO_MAX_PIXELS = 240*1000*1000;
 const HEIC2ANY_URL = "https://cdnjs.cloudflare.com/ajax/libs/heic2any/0.0.4/heic2any.min.js";
 let heic2anyPromise = null;
 function photoExt(file) {
@@ -573,12 +577,69 @@ function loadHeic2any() {
   });
   return heic2anyPromise;
 }
+/* Read dimensions from the file header (no full decode) so a 200 MP
+   flagship photo can be bitmap-resized during decode instead of allocating
+   a full-size RGBA buffer first. Best-effort: unknown formats return null. */
+async function photoDimensions(file) {
+  try {
+    const buf = new Uint8Array(await file.slice(0, 1024*1024).arrayBuffer());
+    const u16be = i => (buf[i] << 8) | buf[i+1];
+    const u16le = i => buf[i] | (buf[i+1] << 8);
+    const u32be = i => ((buf[i] << 24) | (buf[i+1] << 16) | (buf[i+2] << 8) | buf[i+3]) >>> 0;
+    const u32le = i => (buf[i] | (buf[i+1] << 8) | (buf[i+2] << 16) | (buf[i+3] << 24)) >>> 0;
+    const tag = (i,n) => String.fromCharCode(...buf.slice(i, i+n));
+    if (buf.length >= 24 && tag(1,3) === "PNG") return { w: u32be(16), h: u32be(20) };
+    if (buf.length > 10 && tag(0,3) === "GIF") return { w: u16le(6), h: u16le(8) };
+    if (buf.length > 26 && tag(0,2) === "BM") return { w: Math.abs(u32le(18)|0), h: Math.abs(u32le(22)|0) };
+    if (buf.length > 30 && tag(0,4) === "RIFF" && tag(8,4) === "WEBP") {
+      if (tag(12,4) === "VP8X") return { w: 1 + (buf[24] | buf[25]<<8 | buf[26]<<16),
+                                          h: 1 + (buf[27] | buf[28]<<8 | buf[29]<<16) };
+      if (tag(12,4) === "VP8L") { const b = u32le(21);
+        return { w: 1 + (b & 0x3fff), h: 1 + ((b >> 14) & 0x3fff) }; }
+      if (tag(12,4) === "VP8 ") return { w: u16le(26) & 0x3fff, h: u16le(28) & 0x3fff };
+    }
+    if (buf[0] === 0xff && buf[1] === 0xd8) { // JPEG: scan markers for SOF
+      let i = 2;
+      while (i + 9 <= buf.length) {
+        if (buf[i] !== 0xff) { i++; continue; }
+        const marker = buf[i+1];
+        if (marker >= 0xc0 && marker <= 0xcf && ![0xc4,0xc8,0xcc].includes(marker))
+          return { w: u16be(i+7), h: u16be(i+5) };
+        if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) { i += 2; continue; }
+        i += 2 + u16be(i+2);
+      }
+    }
+    // HEIC/HEIF/AVIF: first ispe box carries width/height.
+    for (let i = 4; i + 12 < buf.length; i++) {
+      if (tag(i,4) === "ispe") { const w = u32be(i+8), h = u32be(i+12);
+        if (w > 0 && h > 0 && w < 100000 && h < 100000) return { w, h }; }
+    }
+  } catch {}
+  return null;
+}
+function scaledPhotoSize(w, h, maxEdge = PHOTO_MAX_EDGE) {
+  const scale = Math.min(1, maxEdge / Math.max(w, h));
+  return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) };
+}
 async function decodeToCanvas(source) {
-  // createImageBitmap with EXIF orientation first; plain Image fallback.
+  const dims = source instanceof Blob ? await photoDimensions(source) : null;
+  if (dims && dims.w * dims.h > PHOTO_MAX_PIXELS)
+    throw new Error(`photo is ${Math.round(dims.w*dims.h/1e6)} MP, over the 240 MP safety limit`);
+  const target = dims ? scaledPhotoSize(dims.w, dims.h) : null;
+  // createImageBitmap with EXIF orientation first; when the header gave us
+  // dimensions, ask the decoder itself to resize so huge flagship photos
+  // never allocate a full-size buffer. Plain Image fallback otherwise.
   let bmp = null;
   if (window.createImageBitmap) {
-    try { bmp = await createImageBitmap(source, { imageOrientation: "from-image" }); }
-    catch { try { bmp = await createImageBitmap(source); } catch {} }
+    const attempts = [];
+    if (target && (target.w < dims.w || target.h < dims.h))
+      attempts.push({ imageOrientation: "from-image", resizeWidth: target.w,
+                      resizeHeight: target.h, resizeQuality: "high" });
+    attempts.push({ imageOrientation: "from-image" }, undefined);
+    for (const opts of attempts) {
+      try { bmp = opts ? await createImageBitmap(source, opts) : await createImageBitmap(source); break; }
+      catch {}
+    }
   }
   let drawable = bmp, w = bmp?.width, h = bmp?.height, url = "";
   if (!bmp) {
@@ -589,10 +650,14 @@ async function decodeToCanvas(source) {
     drawable = img; w = img.naturalWidth; h = img.naturalHeight;
   }
   if (!w || !h) { if (url) URL.revokeObjectURL(url); throw new Error("empty image"); }
-  const scale = Math.min(1, 2400 / Math.max(w, h));
+  if (w * h > PHOTO_MAX_PIXELS) {
+    if (bmp?.close) bmp.close();
+    if (url) URL.revokeObjectURL(url);
+    throw new Error(`photo is ${Math.round(w*h/1e6)} MP, over the 240 MP safety limit`);
+  }
+  const size = scaledPhotoSize(w, h);
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(w * scale));
-  canvas.height = Math.max(1, Math.round(h * scale));
+  canvas.width = size.w; canvas.height = size.h;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(drawable, 0, 0, canvas.width, canvas.height);
@@ -600,21 +665,51 @@ async function decodeToCanvas(source) {
   if (url) URL.revokeObjectURL(url);
   return canvas;
 }
+/* Encode JPEG under the byte target: lower quality first, then shrink the
+   canvas in steps. Keeps the best (largest) result that fits. */
+async function canvasToJpegUnder(canvas, targetBytes = PHOTO_TARGET_BYTES) {
+  let current = canvas, best = null;
+  for (let round = 0; round < 5; round++) {
+    for (const q of [0.92, 0.88, 0.84, 0.80, 0.74, 0.68, 0.60, 0.52]) {
+      const blob = await new Promise(res => current.toBlob(res, "image/jpeg", q));
+      if (!blob) continue;
+      if (!best || blob.size < best.size) best = blob;
+      if (blob.size <= targetBytes) {
+        if (current !== canvas) { current.width = 0; current.height = 0; }
+        return blob;
+      }
+      if (q === 0.92 && blob.size <= targetBytes * 1.15) continue;
+    }
+    if (Math.max(current.width, current.height) <= 900) break;
+    const next = document.createElement("canvas");
+    const size = scaledPhotoSize(current.width, current.height,
+      Math.max(900, Math.round(Math.max(current.width, current.height) * 0.8)));
+    next.width = size.w; next.height = size.h;
+    const ctx = next.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, next.width, next.height);
+    ctx.drawImage(current, 0, 0, next.width, next.height);
+    if (current !== canvas) { current.width = 0; current.height = 0; }
+    current = next;
+  }
+  if (current !== canvas) { current.width = 0; current.height = 0; }
+  if (!best) throw new Error("photo conversion failed");
+  return best;
+}
 async function normalizePhotoFile(file) {
-  // Returns { blob, url, img } — a JPEG the cropper can always open.
+  // Returns { blob, url, img } — a JPEG under 2 MB the cropper can open.
   let canvas;
   try {
     canvas = await decodeToCanvas(file);
   } catch (nativeErr) {
     if (!isHeicPhoto(file)) throw nativeErr;
     const heic2any = await loadHeic2any();
-    let converted = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.92 });
+    let converted = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.88 });
     if (Array.isArray(converted)) converted = converted[0];
     if (!converted) throw new Error("HEIC conversion returned no image");
     canvas = await decodeToCanvas(converted);
   }
-  const blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.92));
-  if (!blob) throw new Error("photo conversion failed");
+  const blob = await canvasToJpegUnder(canvas);
+  canvas.width = 0; canvas.height = 0; // release the big buffer promptly
   const url = URL.createObjectURL(blob);
   const img = await new Promise((res, rej) => {
     const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url;
@@ -627,9 +722,9 @@ function bindCrop() {
     const f = file.files[0]; if (!f) return;
     file.value = "";
     if (!isImagePhoto(f)) return toast("Choose a photo.");
-    if (f.size > PHOTO_MAX_BYTES) return toast("Photo must be 25 MB or smaller.");
+    if (f.size > PHOTO_MAX_BYTES) return toast(`Photo is ${Math.ceil(f.size/1024/1024)} MB. Choose one under 100 MB.`);
     captureFormFields();
-    if (isHeicPhoto(f)) toast("Opening your photo…");
+    if (isHeicPhoto(f) || f.size > 25*1024*1024) toast("Opening your photo…");
     try {
       const { blob, url, img } = await normalizePhotoFile(f);
       if (state.crop?.url && state.crop.url.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
@@ -642,7 +737,9 @@ function bindCrop() {
     } catch (e) {
       const kind = (f.type || photoExt(f) || "unknown").replace(/^image\//, "").toUpperCase();
       console.error("[Chance photo]", { stage: "open", type: f.type, name: f.name, message: e?.message || e?.code });
-      toast(`That ${kind} photo could not be opened here. Choose another.`);
+      toast(/MP|converter|conversion/i.test(e?.message || "")
+        ? `That ${kind} photo could not be opened here (${e.message}). Choose another.`
+        : `That ${kind} photo could not be opened here. Choose another.`);
     }
   };
   if (zoom) zoom.oninput = () => {
@@ -722,7 +819,9 @@ async function croppedBlob() {
   sy = Math.max(0, Math.min(img.naturalHeight - sh, sy));
   const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
   canvas.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
-  return new Promise(res => canvas.toBlob(res, "image/jpeg", 0.88));
+  const blob = await canvasToJpegUnder(canvas);
+  canvas.width = 0; canvas.height = 0;
+  return blob;
 }
 async function cleanupUploaded() {
   if (!state.uploadedPath) return;

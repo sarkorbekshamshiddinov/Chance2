@@ -104,9 +104,8 @@
     ["Choose what you are looking for.", "Wybierz, czego szukasz.", "Nima qidirayotganingizni tanlang.", "Выберите, что вы ищете.", "Виберіть, що ви шукаєте."],
     ["Pick at least one interest.", "Wybierz co najmniej jedno zainteresowanie.", "Kamida bitta qiziqish tanlang.", "Выберите хотя бы один интерес.", "Виберіть хоча б один інтерес."],
     ["Choose a photo.", "Wybierz zdjęcie.", "Surat tanlang.", "Выберите фото.", "Виберіть фото."],
-    ["Photo must be 25 MB or smaller.", "Zdjęcie może mieć maks. 25 MB.", "Surat 25 MB dan katta bo'lmasligi kerak.", "Фото должно быть не больше 25 МБ.", "Фото має бути не більше 25 МБ."],
+    ["Photo must be 100 MB or smaller.", "Zdjęcie może mieć maks. 100 MB.", "Surat 100 MB dan katta bo'lmasligi kerak.", "Фото должно быть не больше 100 МБ.", "Фото має бути не більше 100 МБ."],
     ["Opening your photo…", "Otwieranie zdjęcia…", "Suratingiz ochilmoqda…", "Открываем ваше фото…", "Відкриваємо ваше фото…"],
-    ["Photo must be 8 MB or smaller.", "Zdjęcie może mieć maks. 8 MB.", "Surat 8 MB dan katta bo'lmasligi kerak.", "Фото должно быть не больше 8 МБ.", "Фото має бути не більше 8 МБ."],
     ["That photo could not be opened. Choose another.", "Nie udało się otworzyć zdjęcia. Wybierz inne.", "Bu surat ochilmadi. Boshqasini tanlang.", "Это фото не открылось. Выберите другое.", "Це фото не відкрилося. Виберіть інше."],
     ["Could not save. Try again.", "Nie udało się zapisać. Spróbuj ponownie.", "Saqlanmadi. Qayta urining.", "Не удалось сохранить. Попробуйте снова.", "Не вдалося зберегти. Спробуйте ще раз."],
     ["Could not save.", "Nie udało się zapisać.", "Saqlanmadi.", "Не удалось сохранить.", "Не вдалося зберегти."],
@@ -581,6 +580,8 @@
     [/^Password should be at least (\d+) characters.*$/, ["Hasło powinno mieć co najmniej $1 znaków.", "Parol kamida $1 ta belgidan iborat bo'lishi kerak.", "Пароль должен быть не короче $1 символов.", "Пароль має містити щонайменше $1 символів."]],
     [/^For security purposes, you can only request this after (\d+) seconds.*$/, ["Ze względów bezpieczeństwa możesz poprosić o to dopiero po $1 sekundach.", "Xavfsizlik uchun buni faqat $1 soniyadan keyin so'rashingiz mumkin.", "В целях безопасности это можно запросить только через $1 секунд.", "З міркувань безпеки це можна запросити лише через $1 секунд."]],
     [/^That (.+) photo could not be opened here\. Choose another\.$/, ["Nie udało się tu otworzyć zdjęcia $1. Wybierz inne.", "$1 surat bu yerda ochilmadi. Boshqasini tanlang.", "Фото $1 здесь не открылось. Выберите другое.", "Фото $1 тут не відкрилося. Виберіть інше."]],
+    [/^That (.+) photo could not be opened here \((.+)\)\. Choose another\.$/, ["Nie udało się tu otworzyć zdjęcia $1 ($2). Wybierz inne.", "$1 surat bu yerda ochilmadi ($2). Boshqasini tanlang.", "Фото $1 здесь не открылось ($2). Выберите другое.", "Фото $1 тут не відкрилося ($2). Виберіть інше."]],
+    [/^Photo is (\d+) MB\. Choose one under 100 MB\.$/, ["Zdjęcie ma $1 MB. Wybierz mniejsze niż 100 MB.", "Surat $1 MB. 100 MB dan kichikrog'ini tanlang.", "Фото весит $1 МБ. Выберите меньше 100 МБ.", "Фото важить $1 МБ. Виберіть менше 100 МБ."]],
     [/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (\d{2}:\d{2})$/, ["$1 $2", "$1 $2", "$1 $2", "$1 $2"]],
   ];
   const WEEKDAYS = {
