@@ -1,0 +1,17 @@
+# Bug Register
+## Confirmed fixed this session
+- P2 Places Send to… wrapped two lines desktop. Fix nowrap + flex ratio. Regression static test.
+- P2 Places catalogue load failure left skeleton/toast loop, no retry. Fix placesLoadError + Try again. Regression test.
+- P2 Photo chunk failure could retry repeatedly on renders. Fix failed-kind set until Places retry.
+- P1 Delete account copy promised photos deleted while RPC only deletes profile cascade, storage/auth survive. Fix frontend own-folder storage cleanup before RPC; auth row remains BLOCKED server step.
+- SECURITY RISK Supabase CDN floating @2. Fix pin exact 2.121.0 (version resolved live 2026-12-24). SRI not added: jsDelivr warns dynamic minified file, do not use SRI; self-host/vendor is future option.
+## Security risk prepared migration, not run
+- Profiles insert may self-set verified=true: SQL005 revoked update only. SQL006 revokes insert(verified), adds report moderation status/indexes, revokes report update. Approval required.
+## Missing capability
+- Report moderation operation/roles/appeals; live verification process; notifications; voice; complete auth deletion; analytics.
+## Suspected/blocked
+- Actual Supabase schema/RLS/storage may differ from SQL files; no schema dump/admin access in session. BLOCKED.
+- Browser E2E/screenshots unavailable in VM. BLOCKED.
+- Public profile-photos bucket: photos may be URL-accessible; privacy decision required.
+## Previously fixed
+See chance-v2-logic-audit-2026-12-24.md and regression.test.js 25/25.

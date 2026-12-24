@@ -17,6 +17,8 @@ const LOOKING = ["Men","Women","Others"];
 let PLACES = [];
 let PLACE_PICKS = [];
 let placesLoadPromise = null;
+let placesLoadError = false;
+const placePhotoFailed = new Set();
 const placePhotoChunks = {};
 function loadScriptOnce(src) {
   return new Promise((resolve, reject) => {
@@ -27,22 +29,22 @@ function loadScriptOnce(src) {
 }
 function ensurePlaces() {
   if (PLACES.length) return Promise.resolve(PLACES);
-  if (!placesLoadPromise) placesLoadPromise = loadScriptOnce("places-data.js?v=7").then(() => {
+  if (!placesLoadPromise) { placesLoadError = false; placesLoadPromise = loadScriptOnce("places-data.js?v=8").then(() => {
     PLACES = window.CHANCE_PLACES || [];
     PLACE_PICKS = window.CHANCE_PLACE_PICKS || [];
     if (state.view === "app" && state.tab === "groups" && state.groupsTab === "places") render();
     return PLACES;
-  }).catch(err => { placesLoadPromise = null; throw err; });
+  }).catch(err => { placesLoadPromise = null; placesLoadError = true; if (state.view === "app" && state.tab === "groups" && state.groupsTab === "places") render(); throw err; }); }
   return placesLoadPromise;
 }
 function ensurePlacePhotos(places) {
   const kinds = [...new Set((places || []).map(x => x.kindKey).filter(Boolean))];
   let changed = false;
   kinds.forEach(kind => {
-    if (!placePhotoChunks[kind]) {
-      placePhotoChunks[kind] = loadScriptOnce(`places-photos-${kind}.js?v=7`)
+    if (!placePhotoChunks[kind] && !placePhotoFailed.has(kind)) {
+      placePhotoChunks[kind] = loadScriptOnce(`places-photos-${kind}.js?v=8`)
         .then(() => { changed = true; })
-        .catch(() => { delete placePhotoChunks[kind]; });
+        .catch(() => { delete placePhotoChunks[kind]; placePhotoFailed.add(kind); });
     }
   });
   const pending = kinds.map(k => placePhotoChunks[k]).filter(Boolean);
@@ -867,7 +869,8 @@ function viewGroups() {
     <button class="avatar-btn" data-act="open-settings" aria-label="Settings">${thumb(state.profile,"")}</button></div>${tabs}`;
   if (state.groupsTab === "places") {
     if (!PLACES.length) {
-      ensurePlaces().catch(() => toast("Places could not load. Try again."));
+      if (placesLoadError) return `${head}<div class="empty"><div class="big">Places could not load</div><p class="note">Check connection, then try again.</p><button class="btn primary small" data-act="places-retry">Try again</button></div></main>`;
+      ensurePlaces().catch(() => {});
       return `${head}<div class="searchbar"><input id="place-search" placeholder="Football, gaming, shopping…" value="${esc(state.placeQuery)}" aria-label="Search places"></div>${skeletonCards(4)}</main>`;
     }
     const saved = savedPlaces();
@@ -1961,6 +1964,7 @@ document.addEventListener("click", async e => {
       if (state.groupsTab !== "places") loadGroups(); },
     "group-date": () => { state.groupDate = el.dataset.value; render(); },
     "groups-retry": () => loadGroups(),
+    "places-retry": () => { placesLoadError = false; placePhotoFailed.clear(); render(); },
     "group-open": () => openGroup(el.dataset.id),
     "group-join": () => joinGroup(el.dataset.id),
     "group-menu": () => { const g = state.groups.find(x => x.id === el.dataset.id); if (g) groupMenuSheet(g); },
@@ -2094,10 +2098,16 @@ document.addEventListener("click", async e => {
     },
     "logout": async () => { const {error}=await sb.auth.signOut(); if(error) toast("Could not log out. Try again."); },
     "delete-account": () => openSheet(`<h3>Delete account?</h3>
-      <p>Your profile, photos, likes, matches and messages are deleted. This cannot be undone.</p>
+      <p>Your profile, uploaded photos, likes, matches and messages are deleted. This cannot be undone.</p>
       <button class="btn danger" data-act="delete-confirm">Delete my account</button>
       <button class="btn ghost" data-act="sheet-close">Keep my account</button>`),
     "delete-confirm": async () => {
+      try {
+        const { data: files, error: listError } = await sb.storage.from("profile-photos").list(state.user.id, { limit: 1000 });
+        if (listError) throw listError;
+        const paths = (files || []).filter(f => f.name).map(f => `${state.user.id}/${f.name}`);
+        if (paths.length) { const { error: removeError } = await sb.storage.from("profile-photos").remove(paths); if (removeError) throw removeError; }
+      } catch { return toast("Photos could not be deleted. Try again."); }
       const { error } = await sb.rpc("delete_my_account_data");
       if (error) return toast(error.message || "Could not delete.");
       await sb.auth.signOut(); toast("Account deleted");
