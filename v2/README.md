@@ -60,16 +60,16 @@ create/join/chat test work.
   recipient and Send), sending stays in Places, shared place card
   in chat opens the same detail.
 - Settings behind profile circle: Edit Profile, Theme
-  Light/Cocoa/Black, Language (English only so far), Show me in
+  Light/Cocoa/Black, Language (English/Polski/O'zbekcha/Русский/Українська), Show me in
   Swipe, Log out, Delete account data.
 - Empty / loading / error states; no developer SQL text in the UI.
 
 ## Honest visualization gaps (next stages)
 
-- Voice messages are built (?v=13); SQL008 run, supabase-009-voice-fix run still needed after a group voice send failure
+- Voice messages work in Matches and Groups (SQL008+009 run, confirmed 2026-12-24)
   in Supabase before sending works; before that the mic records
   and honestly says voice is not switched on yet.
-- 5 languages, first-time hints, live-photo
+- first-time hints, live-photo
   verification, notifications, feedback, snooze,
   prompts/music/lifestyle completion, upload slots/max-6/quality
   warnings/photo management, ambient edge-colour blend, book

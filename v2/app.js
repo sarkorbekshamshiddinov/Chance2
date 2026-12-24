@@ -9,6 +9,9 @@ const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 }) : null;
 
+const tr = text => window.ChanceI18n ? window.ChanceI18n.t(text) : text;
+const appLocale = () => window.ChanceI18n ? window.ChanceI18n.locale : "en-GB";
+const translateUi = root => { if (window.ChanceI18n) window.ChanceI18n.translateDOM(root); };
 const INTERESTS = ["Football","Running","Gym","Cycling","Hiking","Swimming","Coffee","Cooking","Baking","Tea","Street food","Cinema","Books","Live music","Photography","Art","Travel","Languages","Animals","Nature","Games","Making things"];
 const INTENTIONS = ["Something real","Long-term","Dates","Short-term","New people","Chat first","Not sure yet"];
 const GROUP_PURPOSES = ["Drinks","Football","Coffee","Food","Cinema","Music","Gym","Walks","Other"];
@@ -107,7 +110,7 @@ const normalizeSearch = v => String(v||"").toLowerCase().normalize("NFD").replac
 const safeJsonSet = key => { try { const v=JSON.parse(localStorage.getItem(key)||"[]"); return new Set(Array.isArray(v)?v:[]); } catch { return new Set(); } };
 let toastTimer = null;
 function toast(msg) {
-  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  const t = $("#toast"); t.textContent = tr(msg); t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
 }
 const LOGO = `<svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><path d="M50 87 C39 78 12 59 12 37 C12 19 25 10 39 15 C45 17 49 22 50 28 C55 15 70 10 82 19 C99 33 86 58 50 87Z" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><path d="M50 50 C42 38 28 36 28 50 C28 64 42 62 50 50 C58 38 72 36 72 50 C72 64 58 62 50 50Z" stroke="#C4664F" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -270,6 +273,7 @@ if (sb) sb.auth.onAuthStateChange((event, session) => { if (booted) onSession(se
     $("#app").innerHTML = `<main class="welcome"><div class="hero"><h1>Could not load Chance</h1>
       <p class="note" style="text-align:left">Check your connection, then try again.</p></div>
       <button class="btn primary" onclick="location.reload()">Try again</button></main>`;
+    translateUi($("#app"));
     return;
   }
   const { data, error } = await sb.auth.getSession();
@@ -598,7 +602,7 @@ async function uploadPhoto() {
 }
 async function finishRegistration(btn) {
   const r = state.reg, err = $("#r-error");
-  btn.disabled = true; btn.textContent = "Saving…";
+  btn.disabled = true; btn.textContent = tr("Saving…");
   try {
     const avatar = await uploadPhoto();
     const fields = {
@@ -624,7 +628,7 @@ async function finishRegistration(btn) {
   } catch (e) {
     await cleanupUploaded();
     err.textContent = e.message || "Could not save. Try again.";
-    btn.disabled = false; btn.textContent = "Create profile";
+    btn.disabled = false; btn.textContent = tr("Create profile");
   }
 }
 
@@ -787,8 +791,8 @@ async function checkMatch(p) {
 const groupEnded = g => !!(g.ends_at && new Date(g.ends_at) <= new Date());
 const groupWhen = g => {
   const d = new Date(g.event_at);
-  return isNaN(d) ? "Time to confirm" : d.toLocaleString([], {
-    weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return isNaN(d) ? "Time to confirm" : d.toLocaleString(appLocale(), {
+    weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw" });
 };
 const placesLeftText = g => g.places_left == null ? "Places open"
   : g.places_left <= 0 ? "Full" : g.places_left === 1 ? "1 place left" : `${g.places_left} places left`;
@@ -847,7 +851,7 @@ function datePanel() {
   const days = [["all","All dates"],["today","Today"],["tomorrow","Tomorrow"]];
   for (let i = 2; i < 7; i++) {
     const d = new Date(); d.setDate(d.getDate() + i);
-    days.push([d.toDateString(), d.toLocaleDateString([], { weekday: "short", day: "numeric" })]);
+    days.push([d.toDateString(), d.toLocaleDateString(appLocale(), { weekday: "short", day: "numeric", timeZone: "Europe/Warsaw" })]);
   }
   return `<div class="date-panel">${days.map(([v,label]) =>
     `<button class="chip${state.groupDate===v?" on":""}" data-act="group-date" data-value="${esc(v)}">${label}</button>`).join("")}</div>`;
@@ -1075,7 +1079,7 @@ function dateSeparator(iso, prevIso) {
   const today = new Date(), yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
   const label = d.toDateString() === today.toDateString() ? "Today"
     : d.toDateString() === yesterday.toDateString() ? "Yesterday"
-    : d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+    : d.toLocaleDateString(appLocale(), { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Warsaw" });
   return `<div class="chat-date">${label}</div>`;
 }
 function placeBubbleInner(name) {
@@ -1098,7 +1102,7 @@ function viewGroupChat() {
       data-msg-id="${esc(m.id)}" data-sender="${esc(m.sender_id)}" ${knownPlace ? `tabindex="0" data-act="place" data-name="${esc(m.place_name)}"` : ""}>
       ${m.sender_id!==state.user.id ? `<b class="bubble-name">${esc(groupMemberName(m.sender_id))}</b>` : ""}
       ${knownPlace ? placeBubbleInner(m.place_name) : m.kind==="voice" ? voiceBubbleInner(m) : esc(m.body)}
-      <time>${new Date(m.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>`;
+      <time>${new Date(m.created_at).toLocaleTimeString(appLocale(), {hour:"2-digit",minute:"2-digit",timeZone:"Europe/Warsaw"})}</time></div>`;
   }).join("");
   return `<main class="chat">
     <header class="chat-head">
@@ -1400,8 +1404,8 @@ function viewMatches() {
     <button class="btn primary small" data-act="tab" data-tab="home">Go to Swipe</button></div></main>`;
   const when = d => { const t = new Date(d);
     return t.toDateString() === new Date().toDateString()
-      ? t.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})
-      : t.toLocaleDateString([], {day:"numeric",month:"short"}); };
+      ? t.toLocaleTimeString(appLocale(), {hour:"2-digit",minute:"2-digit",timeZone:"Europe/Warsaw"})
+      : t.toLocaleDateString(appLocale(), {day:"numeric",month:"short",timeZone:"Europe/Warsaw"}); };
   return `${head}<div>${state.matches.map(m => {
     const seen = Number(localStorage.getItem("chanceV2Seen:" + m.matchId) || 0);
     const unread = m.last && m.last.sender_id !== state.user.id &&
@@ -1411,7 +1415,7 @@ function viewMatches() {
       ${thumb(m.person)}
       <span class="row-main"><span class="row-name">${esc(m.person.first_name)}${m.person.age ? `, ${esc(m.person.age)}` : ""}
         ${m.person.verified?'<span class="verified">✓</span>':""}${unread?'<span class="unread-dot" aria-label="Unread"></span>':""}</span>
-      <span class="row-sub">${esc(m.last ? (m.last.sender_id===state.user.id ? "You: " : "") + (m.last.message_type === "voice" ? "🎤 Voice message" : m.last.body || "") : "Matched — say hello")}</span></span>
+      <span class="row-sub" data-user-content>${esc(m.last ? (m.last.sender_id===state.user.id ? tr("You:") + " " : "") + (m.last.message_type === "voice" ? tr("🎤 Voice message") : m.last.body || "") : tr("Matched — say hello"))}</span></span>
       <span class="row-sub">${m.last ? when(m.last.created_at) : ""}</span>
     </button>
     <button class="icon-btn" data-act="chat-row-menu" data-id="${esc(m.matchId)}" aria-label="Chat options">⋯</button>
@@ -1853,7 +1857,7 @@ function viewChat() {
       data-msg-id="${esc(m.id)}" data-sender="${esc(m.sender_id)}"
       ${knownPlace ? `tabindex="0" data-act="place" data-name="${esc(place[1])}"` : ""}>
       ${knownPlace ? placeBubbleInner(place[1]) : m.message_type==="voice" ? voiceBubbleInner(m) : esc(m.body)}
-      <time>${new Date(m.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>`;
+      <time>${new Date(m.created_at).toLocaleTimeString(appLocale(), {hour:"2-digit",minute:"2-digit",timeZone:"Europe/Warsaw"})}</time></div>`;
   }).join("");
   return `<main class="chat">
     <header class="chat-head">
@@ -1944,7 +1948,7 @@ function viewSettings() {
     <div class="card">
       <button class="menu-row" data-act="open-edit">Edit Profile <span class="chev">›</span></button>
       <div class="theme-row"><span>Theme</span><span class="segmented">${themeBtn("light","Light","Light")}${themeBtn("cocoa","Cocoa","Warm cocoa dark")}${themeBtn("black","Black","True black")}</span></div>
-      <button class="menu-row" data-act="language">Language <span class="row-sub">English ›</span></button>
+      <button class="menu-row" data-act="language">Language <span class="row-sub">${esc(window.ChanceI18n ? window.ChanceI18n.nativeName : "English")} ›</span></button>
       <div class="switch-row"><span>Show me in Swipe</span>
         <button class="switch${state.profile?.is_visible!==false?" on":""}" data-act="visibility" aria-label="Show me in Swipe" aria-pressed="${state.profile?.is_visible!==false}"><i></i></button></div>
       <button class="menu-row" data-act="logout">Log out <span class="chev">›</span></button>
@@ -2040,6 +2044,7 @@ function openSheet(html) {
   document.body.classList.add("sheet-open");
   $("#sheet-root").innerHTML = `<div class="sheet-back" data-act="sheet-back">
     <div class="sheet${html.includes("sheet-foot") ? " has-foot" : ""}" role="dialog" aria-modal="true"><div class="sheet-scroll">${html}</div></div></div>`;
+  translateUi($("#sheet-root"));
 }
 function closeSheet() {
   $("#sheet-root").innerHTML = "";
@@ -2060,10 +2065,10 @@ function profileSheet(p, actions="", photoIdx=0) {
       ${photos.length > 1 ? `<span class="dots profile-dots">${photos.map((_,i)=>`<i class="${i===idx?"on":""}"></i>`).join("")}</span>` : ""}
     </button>
     <h3>${esc(p.first_name)}, ${esc(p.age)} ${p.verified?'<span class="verified">✓</span>':""}</h3>
-    ${p.location ? `<div class="kv"><b>City</b><span>${esc(p.location)}</span></div>` : ""}
+    ${p.location ? `<div class="kv"><b>City</b><span data-user-content>${esc(p.location)}</span></div>` : ""}
     ${p.intention ? `<div class="kv"><b>Looking for</b><span>${esc(p.intention)}</span></div>` : ""}
-    ${p.studies_work ? `<div class="kv"><b>Studies / work</b><span>${esc(p.studies_work)}</span></div>` : ""}
-    ${p.bio ? `<div class="kv"><b>About</b><span>${esc(p.bio)}</span></div>` : ""}
+    ${p.studies_work ? `<div class="kv"><b>Studies / work</b><span data-user-content>${esc(p.studies_work)}</span></div>` : ""}
+    ${p.bio ? `<div class="kv"><b>About</b><span data-user-content>${esc(p.bio)}</span></div>` : ""}
     ${ints.length ? `<div class="chips">${ints.map(i=>`<span class="chip on">${esc(i)}</span>`).join("")}</div>` : ""}
     ${actions}
     <button class="menu-row" data-act="sheet-report" data-id="${esc(p.id)}">Report</button>
@@ -2235,6 +2240,7 @@ function render() {
     settings: viewSettings, edit: viewEdit,
   };
   app.innerHTML = (views[state.view] || viewWelcome)();
+  translateUi(app);
   bindCrop();
   if (state.view === "register") {
     app.querySelectorAll("input").forEach(input =>
@@ -2296,6 +2302,14 @@ function render() {
   bindSearch("group-search", v => { state.groupQuery = v; });
   bindSearch("place-search", v => { state.placeQuery = v; });
 }
+/* Errors set via textContent after render: translate those nodes only. */
+new MutationObserver(muts => {
+  muts.forEach(m => {
+    const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+    const box = el?.closest?.(".error,#f-ok,.voice-error");
+    if (box && box.textContent) { const out = tr(box.textContent.trim()); if (out !== box.textContent.trim()) box.textContent = out; }
+  });
+}).observe(document.body, { childList: true, characterData: true, subtree: true });
 document.addEventListener("click", async e => {
   if (Date.now() < state.suppressClickUntil && e.target.closest(".bubble[data-msg-id]")) {
     state.suppressClickUntil = 0;
@@ -2693,8 +2707,13 @@ document.addEventListener("click", async e => {
       toast(i >= 0 ? "Removed from saved" : "Place saved");
     },
     "language": () => openSheet(`<h3>Language</h3>
-      <button class="menu-row" data-act="sheet-close">English <span class="chev">✓</span></button>
+      ${(window.ChanceI18n ? window.ChanceI18n.LANGS : [["en","English"]]).map(([code,name]) =>
+        `<button class="menu-row" data-act="language-set" data-value="${code}" aria-pressed="${window.ChanceI18n && window.ChanceI18n.lang===code}">${name} ${window.ChanceI18n && window.ChanceI18n.lang===code ? '<span class="chev">✓</span>' : ""}</button>`).join("")}
       <button class="btn ghost" data-act="sheet-close">Close</button>`),
+    "language-set": () => {
+      if (window.ChanceI18n) window.ChanceI18n.setLang(el.dataset.value);
+      closeSheet(); render(); toast("Language saved");
+    },
     "sheet-close": () => closeSheet(),
     "sheet-back": () => closeSheet(),
   };
