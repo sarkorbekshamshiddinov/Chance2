@@ -143,6 +143,9 @@ const state = {
   reg: null, crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: null, placeDistance: null, placeWhen: null, placeDuration: null, placeSavedOnly: false,
   likePhotoIdx: {}, busy: {}, editChapter: null, myPhotos: [], myPhotosLoaded: false, editFieldsMissing: false, sheetMatch: null, sheetPerson: null, sheetPhotoIdx: 0,
   sheetActions: "", sheetPlace: "", placeTarget: null, suppressClickUntil: 0,
+  settingsPanel: false, settingsSection: null, settingsFieldsMissing: false,
+  feedbackDraft: { category: "", message: "", contact: "" }, feedbackSent: false,
+  snoozeChoice: null, blockedProfiles: null,
   deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "", chatDraft: "",
 };
 function applyTheme() {
@@ -182,6 +185,9 @@ function resetUserState() {
     crop: null, placeQuery: "", placeKinds: [], placeVibes: [], placeBudget: null, placeDistance: null, placeWhen: null, placeDuration: null, placeSavedOnly: false,
     likePhotoIdx: {}, busy: {}, editChapter: null, myPhotos: [], myPhotosLoaded: false, editFieldsMissing: false, sheetMatch: null, sheetPerson: null, sheetActions: "",
     sheetPlace: "", placeTarget: null, uploadedPath: "",
+    settingsPanel: false, settingsSection: null, settingsFieldsMissing: false,
+    feedbackDraft: { category: "", message: "", contact: "" }, feedbackSent: false,
+    snoozeChoice: null, blockedProfiles: null,
   });
   state.blockedIds = new Set();
   Object.keys(editState).forEach(k => delete editState[k]);
@@ -199,12 +205,18 @@ function profileComplete(p) {
   return !!(p.first_name && p.age && p.gender && (p.looking_for||[]).length &&
             p.location && p.intention && (p.interests||[]).length && p.avatar_url);
 }
-const PROFILE_COLS = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work,headline,education,languages,height_cm,show_height,show_star,prompts,summary_text,summary_visible";
+const PROFILE_COLS = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work,headline,education,languages,height_cm,show_height,show_star,prompts,summary_text,summary_visible,snoozed_until,show_profile";
+const PROFILE_COLS_EDIT = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work,headline,education,languages,height_cm,show_height,show_star,prompts,summary_text,summary_visible";
 const PROFILE_COLS_V2 = "id,first_name,age,location,avatar_url,bio,interests,is_visible,gender,looking_for,intention,verified,studies_work";
 const PROFILE_COLS_OLD = "id,first_name,age,location,avatar_url,bio,interests,is_visible";
 async function loadProfile() {
-  state.migrationMissing = false; state.editFieldsMissing = false;
+  state.migrationMissing = false; state.editFieldsMissing = false; state.settingsFieldsMissing = false;
   let { data, error } = await sb.from("profiles").select(PROFILE_COLS).eq("id", state.user.id).maybeSingle();
+  if (error && /column|schema cache/i.test(error.message || "")) {
+    // SQL013 not run yet: snooze/show_profile columns missing, rest works.
+    state.settingsFieldsMissing = true;
+    ({ data, error } = await sb.from("profiles").select(PROFILE_COLS_EDIT).eq("id", state.user.id).maybeSingle());
+  }
   if (error && /column|schema cache/i.test(error.message || "")) {
     state.editFieldsMissing = true;
     ({ data, error } = await sb.from("profiles").select(PROFILE_COLS_V2).eq("id", state.user.id).maybeSingle());
@@ -215,6 +227,11 @@ async function loadProfile() {
   }
   if (error) throw error;
   state.profile = data || { id: state.user.id };
+  // Auto-wake: an expired snooze stops hiding (SQL also compares by time).
+  if (state.profile.snoozed_until && new Date(state.profile.snoozed_until) <= new Date()) {
+    state.profile.snoozed_until = null;
+    sb.from("profiles").update({ snoozed_until: null }).eq("id", state.user.id).then(() => {}, () => {});
+  }
   if (!state.migrationMissing) {
     const { data: dob } = await sb.rpc("get_my_date_of_birth");
     if (dob) state.profile.date_of_birth = dob;
@@ -953,6 +970,9 @@ function viewSwipe() {
   if (!p) return `<main class="swipe-wrap swipe-empty-wrap">${setupBanner()}${top}
     <div class="swipe-empty">${emptyIllustration()}<div class="big">Good things take chance.</div>
     <p class="note">You've seen everyone nearby for now. New connections are worth waiting for.</p>
+    ${snoozeActive() ? `<p class="note">You are snoozed. Chats and groups still work.</p>
+      <button class="btn ghost empty-primary" data-act="snooze-wake">Wake up now</button>`
+      : !profileShown() ? `<p class="note">You are hidden from Swipe.</p>` : ""}
     ${state.likes.length
       ? `<button class="btn primary empty-primary" data-act="go-likes">Check Likes</button>`
       : `<button class="btn primary empty-primary" data-act="retry-deck">Refresh</button>`}
@@ -2137,7 +2157,7 @@ async function blockPerson(p, after) {
   const { error } = await sb.from("blocks").insert({ blocker_id: state.user.id, blocked_id: p.id });
   if (error && !/duplicate|unique/i.test(error.message || "")) return toast(error.message);
   toast(`${p.first_name} blocked`);
-  state.blockedIds.add(p.id);
+  state.blockedIds.add(p.id); state.blockedProfiles = null;
   state.deck = state.deck.filter(x => x.id !== p.id);
   state.likes = state.likes.filter(x => x.id !== p.id);
   state.matches = state.matches.filter(m => m.person.id !== p.id);
@@ -2181,24 +2201,119 @@ async function deleteChat() {
   render(); toast("Chat deleted");
 }
 
-/* ---------------- Settings / Edit ---------------- */
-function viewSettings() {
+/* ---------------- Settings panel / Account / Edit ---------------- */
+const snoozeActive = () => !!(state.profile?.snoozed_until
+  && new Date(state.profile.snoozed_until) > new Date());
+const profileShown = () => (state.profile?.show_profile ?? state.profile?.is_visible) !== false;
+function notifyPrefs() {
+  try { const v = JSON.parse(localStorage.getItem("chanceV2Notify") || "null");
+    if (v) return { matches: v.matches !== false, groups: v.groups !== false, likes: v.likes !== false }; } catch {}
+  return { matches: true, groups: true, likes: true };
+}
+function captureFeedback() {
+  if ($("#fb-message")) state.feedbackDraft.message = $("#fb-message").value;
+  if ($("#fb-contact")) state.feedbackDraft.contact = $("#fb-contact").value;
+}
+function settingsPanelHtml() {
+  if (!state.settingsPanel) return "";
+  const sec = state.settingsSection;
   const theme = localStorage.getItem("chanceV2Theme") || "light";
   const themeBtn = (v,label,title) => `<button class="seg-btn${theme===v?" on":""}" data-act="theme" data-value="${v}" title="${title}" aria-pressed="${theme===v}">${label}</button>`;
+  const row = (act, label, extra="") =>
+    `<button class="settings-row" data-act="${act}" ${extra}>${label}<span class="chev">›</span></button>`;
+  const sectionRow = (id, label) =>
+    `<button class="settings-row" data-act="settings-section" data-value="${id}" aria-expanded="${sec===id}">${label}<span class="chev">${sec===id?"⌄":"›"}</span></button>`;
+  const prefs = notifyPrefs();
+  const notifyRow = (key, label) => `<div class="switch-row"><span>${label}</span>
+    <button class="switch${prefs[key]?" on":""}" data-act="notify-toggle" data-value="${key}" aria-label="${label}" aria-pressed="${prefs[key]}"><i></i></button></div>`;
+  const fb = state.feedbackDraft;
+  const fbCat = (v,label) => `<button type="button" class="chip${fb.category===v?" on":""}" data-act="feedback-cat" data-value="${v}" aria-pressed="${fb.category===v}">${label}</button>`;
+  return `<div class="settings-panel-back" data-act="settings-panel-back">
+    <aside class="settings-panel" role="dialog" aria-modal="true" aria-label="Settings">
+      <div class="settings-panel-head">${thumb(state.profile)}
+        <span class="settings-profile-main"><b data-user-content>${esc(state.profile?.first_name || "")}, ${esc(state.profile?.age || "")}</b>
+        <span class="row-sub" data-user-content>${esc(state.profile?.location || "")}</span></span>
+        <button class="icon-btn" data-act="settings-close" aria-label="Close">✕</button></div>
+      ${setupBanner()}
+      <nav class="settings-rows">
+        ${row("open-edit","Edit Profile")}
+        ${sectionRow("language","Language")}
+        ${sec==="language" ? `<div class="settings-section">
+          ${(window.ChanceI18n ? window.ChanceI18n.LANGS : [["en","English"]]).map(([code,name]) =>
+            `<button class="menu-row" data-act="language-set" data-value="${code}" aria-pressed="${window.ChanceI18n && window.ChanceI18n.lang===code}">${name} ${window.ChanceI18n && window.ChanceI18n.lang===code ? '<span class="chev">✓</span>' : ""}</button>`).join("")}
+        </div>` : ""}
+        ${sectionRow("theme","Theme")}
+        ${sec==="theme" ? `<div class="settings-section"><div class="theme-row"><span>Theme</span>
+          <span class="segmented">${themeBtn("light","Light","Light")}${themeBtn("cocoa","Cocoa","Warm cocoa dark")}${themeBtn("black","Black","True black")}</span></div></div>` : ""}
+        ${sectionRow("notifications","Notifications")}
+        ${sec==="notifications" ? `<div class="settings-section">
+          ${notifyRow("matches","Matches")}${notifyRow("groups","Groups")}${notifyRow("likes","Likes")}
+          <p class="note" style="text-align:left">Saved on this device. Push notifications come later.</p></div>` : ""}
+        ${sectionRow("feedback","Feedback")}
+        ${sec==="feedback" ? `<div class="settings-section">${state.feedbackSent
+          ? `<p class="note" style="text-align:left">Feedback sent. Thank you.</p>
+             <button class="btn ghost" data-act="feedback-again">Send more feedback</button>`
+          : `<div class="chips">${fbCat("bug","Bug")}${fbCat("idea","Idea")}${fbCat("account","Account")}${fbCat("other","Something else")}</div>
+             <label class="field">Your feedback<textarea id="fb-message" maxlength="1000" placeholder="What happened? What would help?">${esc(fb.message)}</textarea></label>
+             <label class="field">Contact (optional)<input id="fb-contact" maxlength="120" value="${esc(fb.contact)}" placeholder="Email or Telegram"></label>
+             <p class="error" id="fb-error"></p>
+             <button class="btn primary" data-act="feedback-send">Send feedback</button>`}
+        </div>` : ""}
+        ${row("account-open","Account Settings")}
+      </nav>
+    </aside></div>`;
+}
+async function loadBlockedProfiles() {
+  if (!state.user || state.blockedProfiles !== null) return;
+  state.blockedProfiles = [];
+  try {
+    const ids = [...state.blockedIds];
+    if (!ids.length) return;
+    const { data } = await sb.from("profiles")
+      .select("id,first_name,age,avatar_url").in("id", ids);
+    const byId = Object.fromEntries((data || []).map(p => [p.id, p]));
+    state.blockedProfiles = ids.map(id => byId[id] || { id, first_name: "Blocked person" });
+  } catch { state.blockedProfiles = [...state.blockedIds].map(id => ({ id, first_name: "Blocked person" })); }
+  if (state.view === "settings") render();
+}
+
+function viewSettings() {
+  // Account Settings page (panel row opens this).
+  if (state.blockedProfiles === null) loadBlockedProfiles();
+  const snoozed = snoozeActive();
+  const until = snoozed ? new Date(state.profile.snoozed_until).toLocaleString(appLocale(),
+    { timeZone: "Europe/Warsaw", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const choice = (days, label) => `<button type="button" class="chip${state.snoozeChoice===days?" on":""}"
+    data-act="snooze-choice" data-value="${days}" aria-pressed="${state.snoozeChoice===days}">${label}</button>`;
+  const blocked = state.blockedProfiles || [];
   return `<main class="screen settings-screen">
     <div class="topbar"><button class="icon-btn" data-act="settings-back" aria-label="Back">←</button>
       ${logo(true)}<span style="width:46px"></span></div>
-    <button class="card settings-profile" data-act="open-edit">
-      ${thumb(state.profile)}<span class="settings-profile-main"><b>${esc(state.profile?.first_name || "")}, ${esc(state.profile?.age || "")}</b>
-      <span class="row-sub">${esc(state.profile?.location || "")}</span></span><span class="chev">›</span></button>
+    <h2 class="account-title">Account Settings</h2>
     ${setupBanner()}
     <div class="card">
-      <button class="menu-row" data-act="open-edit">Edit Profile <span class="chev">›</span></button>
-      <div class="theme-row"><span>Theme</span><span class="segmented">${themeBtn("light","Light","Light")}${themeBtn("cocoa","Cocoa","Warm cocoa dark")}${themeBtn("black","Black","True black")}</span></div>
-      <button class="menu-row" data-act="language">Language <span class="row-sub">${esc(window.ChanceI18n ? window.ChanceI18n.nativeName : "English")} ›</span></button>
       <div class="switch-row"><span>Show me in Swipe</span>
-        <button class="switch${state.profile?.is_visible!==false?" on":""}" data-act="visibility" aria-label="Show me in Swipe" aria-pressed="${state.profile?.is_visible!==false}"><i></i></button></div>
+        <button class="switch${profileShown()?" on":""}" data-act="visibility" aria-label="Show me in Swipe" aria-pressed="${profileShown()}"><i></i></button></div>
+      <div class="group-label" style="margin-top:14px">Snooze</div>
+      ${snoozed
+        ? `<p class="note" style="text-align:left">Snoozed until ${esc(until)}. Chats and groups still work.</p>
+           <button class="btn primary" data-act="snooze-wake">Wake up now</button>`
+        : `<p class="note" style="text-align:left">Hide from Swipe and Likes for a while. Chats and groups still work.</p>
+           <div class="chips">${choice(1,"1 day")}${choice(3,"3 days")}${choice(7,"1 week")}${choice(30,"1 month")}</div>
+           <button class="btn primary" data-act="snooze-confirm" ${state.snoozeChoice?"":"disabled"}>Snooze</button>`}
+      ${state.settingsFieldsMissing ? `<p class="note" style="text-align:left">Snooze is finishing setup.</p>` : ""}
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="group-label">Blocked people</div>
+      ${blocked.length ? blocked.map(person => `<div class="blocked-row">${thumb(person)}
+        <span class="blocked-name" data-user-content>${esc(person.first_name || "Blocked person")}${person.age ? `, ${esc(person.age)}` : ""}</span>
+        <button class="btn ghost small" data-act="unblock" data-id="${esc(person.id)}">Unblock</button></div>`).join("")
+        : `<p class="note" style="text-align:left">Nobody blocked.</p>`}
+    </div>
+    <div class="card" style="margin-top:16px">
       <button class="menu-row" data-act="logout">Log out <span class="chev">›</span></button>
+    </div>
+    <div class="card account-danger" style="margin-top:16px">
       <button class="menu-row danger" data-act="delete-account">Delete account</button>
     </div></main>`;
 }
@@ -2747,7 +2862,8 @@ function render() {
     app: viewApp, chat: viewChat, "group-chat": viewGroupChat,
     settings: viewSettings, edit: viewEdit,
   };
-  app.innerHTML = (views[state.view] || viewWelcome)();
+  app.innerHTML = (views[state.view] || viewWelcome)() + settingsPanelHtml();
+  document.body.classList.toggle("sheet-open", state.settingsPanel || !!$("#sheet-root").innerHTML);
   translateUi(app);
   bindCrop();
   if (state.view === "register") {
@@ -3005,15 +3121,65 @@ document.addEventListener("click", async e => {
       closeSheet(); toast("Report sent. Thank you.");
     },
     "matches-tab": () => { state.matchesTab = el.dataset.tab; render(); loadLikes(); },
-    "open-settings": () => { state.view = "settings"; render(); },
-    "settings-back": () => { state.view = "app"; render(); },
+    "open-settings": () => { state.settingsPanel = true; render(); },
+    "settings-close": () => { captureFeedback(); state.settingsPanel = false; state.settingsSection = null; render(); },
+    "settings-panel-back": () => { if (e.target === el) { captureFeedback(); state.settingsPanel = false; state.settingsSection = null; render(); } },
+    "settings-section": () => { captureFeedback();
+      state.settingsSection = state.settingsSection === el.dataset.value ? null : el.dataset.value; render(); },
+    "notify-toggle": () => { const prefs = notifyPrefs(); prefs[el.dataset.value] = !prefs[el.dataset.value];
+      localStorage.setItem("chanceV2Notify", JSON.stringify(prefs)); render(); },
+    "feedback-cat": () => { captureFeedback(); state.feedbackDraft.category = el.dataset.value; render(); },
+    "feedback-again": () => { state.feedbackSent = false; render(); },
+    "feedback-send": async () => {
+      captureFeedback();
+      const fb = state.feedbackDraft;
+      if (!fb.category) { $("#fb-error").textContent = "Choose a category."; return; }
+      if (!fb.message.trim()) { $("#fb-error").textContent = "Write your feedback."; return; }
+      const { error } = await sb.from("feedback").insert({
+        user_id: state.user.id, category: fb.category, message: fb.message.trim(),
+        contact: fb.contact.trim() || null,
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v19" });
+      if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
+        ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
+      state.feedbackDraft = { category: "", message: "", contact: "" };
+      state.feedbackSent = true; render(); toast("Feedback sent. Thank you.");
+    },
+    "account-open": () => { captureFeedback(); state.settingsPanel = false; state.settingsSection = null;
+      state.view = "settings"; render(); },
+    "snooze-choice": () => { state.snoozeChoice = Number(el.dataset.value); render(); },
+    "snooze-confirm": async () => {
+      if (!state.snoozeChoice) return toast("Choose how long.");
+      const until = new Date(Date.now() + state.snoozeChoice * 86400000).toISOString();
+      const { error } = await sb.from("profiles").update({ snoozed_until: until }).eq("id", state.user.id);
+      if (error) return toast(/snoozed_until|column|schema cache/i.test(error.message || "")
+        ? "Snooze is finishing setup." : error.message);
+      state.profile.snoozed_until = until; state.snoozeChoice = null;
+      render(); loadDeck(); loadLikes(); toast("Snoozed. Chats and groups still work.");
+    },
+    "snooze-wake": async () => {
+      const { error } = await sb.from("profiles").update({ snoozed_until: null }).eq("id", state.user.id);
+      if (error) return toast(/snoozed_until|column|schema cache/i.test(error.message || "")
+        ? "Snooze is finishing setup." : error.message);
+      state.profile.snoozed_until = null; render(); loadDeck(); loadLikes();
+      toast("Welcome back. You are visible again.");
+    },
+    "unblock": async () => {
+      const { error } = await sb.from("blocks").delete()
+        .eq("blocker_id", state.user.id).eq("blocked_id", el.dataset.id);
+      if (error) return toast(error.message || "Could not unblock.");
+      state.blockedIds.delete(el.dataset.id);
+      state.blockedProfiles = (state.blockedProfiles || []).filter(x => x.id !== el.dataset.id);
+      render(); loadDeck(); loadLikes(); loadMatches(); toast("Unblocked");
+    },
+    "settings-back": () => { state.view = "app"; state.settingsPanel = true; render(); },
     "settings-back2": () => {
       if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
       state.crop = null; state.editChapter = null;
       Object.keys(editState).forEach(k => delete editState[k]);
-      state.view = "settings"; render();
+      state.view = "app"; state.settingsPanel = true; render();
     },
     "open-edit": () => {
+      state.settingsPanel = false; state.settingsSection = null;
       Object.keys(editState).forEach(k => delete editState[k]);
       if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
       state.crop = null; state.editChapter = null; state.myPhotosLoaded = false;
@@ -3100,12 +3266,16 @@ document.addEventListener("click", async e => {
     "crop-use-anyway": () => { if (state.crop) { captureFormFields();
       state.crop.warningsOk = true; render(); } },
     "edit-save": () => saveEdit(el),
-    "theme": () => { localStorage.setItem("chanceV2Theme", el.dataset.value); applyTheme(); render(); },
+    "theme": () => { captureFeedback(); localStorage.setItem("chanceV2Theme", el.dataset.value); applyTheme(); render(); },
     "visibility": async () => {
-      const next = state.profile.is_visible === false;
-      const { error } = await sb.from("profiles").update({ is_visible: next }).eq("id", state.user.id);
+      const next = !profileShown();
+      let { error } = await sb.from("profiles")
+        .update({ is_visible: next, show_profile: next }).eq("id", state.user.id);
+      if (error && /show_profile|column|schema cache/i.test(error.message || "")) {
+        ({ error } = await sb.from("profiles").update({ is_visible: next }).eq("id", state.user.id));
+      }
       if (error) return toast(error.message);
-      state.profile.is_visible = next; render();
+      state.profile.is_visible = next; state.profile.show_profile = next; render(); loadDeck(); loadLikes();
       toast(next ? "You are visible in Swipe" : "Hidden from Swipe");
     },
     "logout": async () => { const {error}=await sb.auth.signOut(); if(error) toast("Could not log out. Try again."); },
@@ -3296,11 +3466,8 @@ document.addEventListener("click", async e => {
       } else render();
       toast(i >= 0 ? "Removed from saved" : "Place saved");
     },
-    "language": () => openSheet(`<h3>Language</h3>
-      ${(window.ChanceI18n ? window.ChanceI18n.LANGS : [["en","English"]]).map(([code,name]) =>
-        `<button class="menu-row" data-act="language-set" data-value="${code}" aria-pressed="${window.ChanceI18n && window.ChanceI18n.lang===code}">${name} ${window.ChanceI18n && window.ChanceI18n.lang===code ? '<span class="chev">✓</span>' : ""}</button>`).join("")}
-      <button class="btn ghost" data-act="sheet-close">Close</button>`),
     "language-set": () => {
+      captureFeedback();
       if (window.ChanceI18n) window.ChanceI18n.setLang(el.dataset.value);
       closeSheet(); render(); toast("Language saved");
     },
@@ -3317,6 +3484,7 @@ document.addEventListener("click", async e => {
     "chat-delete-confirm","chat-block","chat-row-block","sheet-block","group-msg-block",
     "report-reason","like-back","like-pass","like-profile-pass","like-profile-back",
     "voice-send","chat-msg-delete","crop-save","photo-make-main","photo-move","photo-delete",
+    "feedback-send","snooze-confirm","snooze-wake","unblock",
   ]);
   if (guarded.has(act)) el.disabled = true;
   try {
@@ -3330,7 +3498,8 @@ document.addEventListener("click", async e => {
 });
 
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") closeSheet();
+  if (e.key === "Escape") { closeSheet();
+    if (state.settingsPanel) { state.settingsPanel = false; state.settingsSection = null; render(); } }
   if (e.key === "Enter" && ["login","signup","forgot","recovery"].includes(state.view)
       && e.target.tagName === "INPUT") {
     e.preventDefault();

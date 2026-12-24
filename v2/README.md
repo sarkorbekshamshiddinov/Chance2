@@ -59,9 +59,15 @@ create/join/chat test work.
   separate Send to chooser (Matches and My groups, explicit
   recipient and Send), sending stays in Places, shared place card
   in chat opens the same detail.
-- Settings behind profile circle: Edit Profile, Theme
-  Light/Cocoa/Black, Language (English/Polski/O'zbekcha/Русский/Українська), Show me in
-  Swipe, Log out, Delete account data.
+- Settings behind profile circle: right-side panel, equal rows
+  Edit Profile / Language / Theme / Notifications / Feedback /
+  Account Settings. Language (English/Polski/O'zbekcha/Русский/Українська),
+  Theme Light/Cocoa/Black and notification toggles (Matches/Groups/
+  Likes, device-saved, push later) work in-panel. Feedback form
+  (category/message/optional contact) needs SQL013. Account Settings:
+  Show me in Swipe, Snooze 1 day/3 days/1 week/1 month (SQL013;
+  chats/groups remain, wake anytime), Blocked people + Unblock,
+  Log out and Delete account separated.
 - Empty / loading / error states; no developer SQL text in the UI.
 
 ## Honest visualization gaps (next stages)
@@ -69,14 +75,11 @@ create/join/chat test work.
 - Voice messages work in Matches and Groups (SQL008+009 run, confirmed 2026-12-24)
   in Supabase before sending works; before that the mic records
   and honestly says voice is not switched on yet.
-- first-time hints, live-photo
-  verification, notifications, feedback, snooze,
-  prompts/music/lifestyle completion, upload slots/max-6/quality
-  warnings/photo management, ambient edge-colour blend, book
-  transitions, distance/location derivation, and the right-side
-  Settings panel form are not built yet.
-- Edit Profile is one form with Basics and Complete sections, not
-  yet the chapter list with plus/check rows.
+- first-time hints, live-photo verification, push notifications,
+  music/lifestyle completion, ambient edge-colour blend, book
+  transitions, and distance/location derivation are not built yet.
+- Feedback + snooze need SQL013 run in Supabase; before that they
+  honestly say setup is finishing.
 - Delete chat deletes match and messages for both people (open
   product decision).
 - Delete account wipes app data; deleting the auth user row needs

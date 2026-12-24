@@ -838,3 +838,31 @@ html[data-theme="cocoa"] .photo-slot span,html[data-theme="black"] .photo-slot s
 @media(max-width:380px){.photo-grid{gap:8px}.photo-slot span{font-size:11px;padding:2px 6px}}
 
 .file-hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+
+/* Stage 6 Settings right panel + Account Settings */
+.settings-panel-back{position:fixed;top:var(--vvt,0px);left:0;right:0;height:var(--vvh,100dvh);
+  background:rgba(35,20,14,.44);z-index:70;display:flex;justify-content:flex-end}
+.settings-panel{background:var(--bg);width:min(370px,94vw);height:100%;overflow-y:auto;
+  overscroll-behavior:contain;border-radius:28px 0 0 28px;padding:18px 18px calc(22px + env(safe-area-inset-bottom));
+  box-shadow:-18px 0 44px rgba(74,44,34,.24);animation:chance-panel .24s cubic-bezier(.22,.8,.28,1) both}
+@keyframes chance-panel{from{opacity:.55;transform:translateX(26px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.settings-panel{animation:none}}
+.settings-panel-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.settings-panel-head .thumb{width:52px;height:52px;flex:none}
+.settings-rows{display:flex;flex-direction:column}
+.settings-row{display:flex;align-items:center;justify-content:space-between;width:100%;
+  min-height:58px;padding:0 4px;background:none;border:none;border-top:1px solid var(--line);
+  font:inherit;font-weight:700;color:var(--ink);text-align:left;cursor:pointer}
+.settings-row:first-child{border-top:none}
+.settings-row .chev{color:var(--muted)}
+.settings-section{padding:4px 4px 16px;display:flex;flex-direction:column;gap:10px}
+.settings-section .menu-row{min-height:50px}
+.settings-section .theme-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.settings-section .field{margin:0}
+.settings-section textarea{min-height:96px}
+.account-title{font-family:"DM Serif Display",Georgia,serif;font-weight:400;font-size:30px;margin:14px 0 16px}
+.blocked-row{display:flex;align-items:center;gap:12px;min-height:58px;border-top:1px solid var(--line)}
+.blocked-row:first-of-type{border-top:none}
+.blocked-row .thumb{width:44px;height:44px;flex:none}
+.blocked-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.account-danger{border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
