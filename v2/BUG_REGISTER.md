@@ -15,3 +15,4 @@
 - Public profile-photos bucket: photos may be URL-accessible; privacy decision required.
 ## Previously fixed
 See chance-v2-logic-audit-2026-12-24.md and regression.test.js 25/25.
+- P1 Swipe Like/Pass "permission denied for table user_likes" (phone screenshot 2026-12-24). Root cause: SQL005 revoked table UPDATE, granted update(is_like,like_message); PostgREST upsert DO UPDATE sets liker_id/liked_id too. Fix ?v=9: saveSwipe() prefers swipe_profile RPC (supabase-007, not run yet), falls back to insert + on 23505 update(is_like,like_message) so it works before SQL007. likeBack same path. Regression 29/29.

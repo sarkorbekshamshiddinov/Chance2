@@ -718,17 +718,42 @@ function viewSwipe() {
       <button class="act-like" data-act="like">Like</button>
     </div></main>`;
 }
+/* Save a swipe. Prefer swipe_profile RPC (supabase-007): PostgREST upsert
+   needs UPDATE on liker_id/liked_id, revoked by SQL005, which broke
+   Like/Pass with "permission denied for table user_likes".
+   If the RPC is not installed yet, insert, and on conflict update only
+   is_like/like_message (the columns SQL005 grants). */
+async function saveSwipe(likedId, isLike, likeMessage = null) {
+  const msg = isLike ? (likeMessage || null) : null;
+  const rpc = await sb.rpc("swipe_profile",
+    { p_liked_id: likedId, p_is_like: isLike, p_like_message: msg });
+  if (!rpc.error) return { error: null };
+  const missing = rpc.error.code === "PGRST202" || rpc.error.status === 404
+    || /swipe_profile|function.*does not exist|schema cache/i.test(rpc.error.message || "");
+  if (!missing) return { error: rpc.error };
+  const row = { liker_id: state.user.id, liked_id: likedId, is_like: isLike, like_message: msg };
+  let { error } = await sb.from("user_likes").insert(row);
+  if (error && error.code === "23505") {
+    ({ error } = await sb.from("user_likes")
+      .update({ is_like: isLike, like_message: msg })
+      .eq("liker_id", state.user.id).eq("liked_id", likedId));
+  }
+  if (error && msg && /like_message|column/i.test(error.message || "")) {
+    delete row.like_message;
+    ({ error } = await sb.from("user_likes").insert(row));
+    if (error && error.code === "23505") {
+      ({ error } = await sb.from("user_likes").update({ is_like: isLike })
+        .eq("liker_id", state.user.id).eq("liked_id", likedId));
+    }
+    if (!error) toast("Like sent. Text is not ready yet.");
+  }
+  return { error };
+}
 async function swipe(isLike, likeMessage = null) {
   const p = state.deck[state.deckIdx]; if (!p || state.busy.swipe) return;
   state.busy.swipe = true;
-  const deckRef = state.deck, uid = state.user.id;
-  const row = { liker_id: uid, liked_id: p.id, is_like: isLike, like_message: isLike ? (likeMessage || null) : null };
-  let { error } = await sb.from("user_likes").upsert(row, { onConflict: "liker_id,liked_id" });
-  if (error && row.like_message && /like_message|column/i.test(error.message || "")) {
-    delete row.like_message;
-    ({ error } = await sb.from("user_likes").upsert(row, { onConflict: "liker_id,liked_id" }));
-    if (!error) toast("Like sent. Text is not ready yet.");
-  }
+  const deckRef = state.deck;
+  const { error } = await saveSwipe(p.id, isLike, likeMessage);
   state.busy.swipe = false;
   if (error) { toast(error.message || "Could not save. Try again."); return; }
   if (state.deck === deckRef && state.deck[state.deckIdx]?.id === p.id) state.deckIdx++;
@@ -1387,9 +1412,7 @@ function viewMatches() {
 async function likeBack(personId, isLike) {
   const p = state.likes.find(x => x.id === personId); if (!p || state.busy.like) return;
   state.busy.like = true;
-  const { error } = await sb.from("user_likes").upsert(
-    { liker_id: state.user.id, liked_id: p.id, is_like: isLike },
-    { onConflict: "liker_id,liked_id" });
+  const { error } = await saveSwipe(p.id, isLike);
   state.busy.like = false;
   if (error) return toast(error.message || "Could not save.");
   state.likes = state.likes.filter(x => x.id !== p.id); render();

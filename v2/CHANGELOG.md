@@ -4,3 +4,5 @@ Places Send nowrap; Places load error retry; photo chunk failure guard; delete-a
 ## ?v=7 — Places 175 exactly, lazy catalogue/photos, commit 33baac7.
 ## ?v=6 — deep logic/security audit fixes, SQL005, commit 5c4e6b7.
 ## ?v=5 — editorial design + button audit.
+## ?v=9 — 2026-12-24
+Swipe permission fix: swipe_profile RPC preferred, insert/update-columns fallback; supabase-007 prepared.
