@@ -972,3 +972,26 @@ html[data-theme="black"] .ambient-halo{opacity:.56}
 .notify-x{flex:none}
 @keyframes notify-in{from{opacity:0;transform:translateY(-10px) scale(.98)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.notify-toast{animation:none}}
+
+/* Stage 12 moderation admin + account status */
+.admin-screen{padding-bottom:60px}
+.admin-tabs{margin:14px 0 16px;overflow-x:auto}
+.admin-tabs button{flex:1 0 auto;padding:0 14px}
+.admin-list{display:flex;flex-direction:column;gap:14px}
+.admin-card{display:flex;flex-direction:column;gap:10px}
+.admin-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.admin-people{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.admin-person{display:flex;align-items:center;gap:10px;min-width:0;margin-top:4px}
+.admin-person .thumb{width:44px;height:44px;flex:none}
+.admin-person b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.admin-actions{display:flex;flex-wrap:wrap;gap:9px}
+.admin-actions .btn{width:auto}
+.admin-evidence{border-top:1px solid var(--line);padding-top:10px}
+.admin-evidence summary{min-height:44px;display:flex;align-items:center;font-weight:800;cursor:pointer}
+.admin-evidence-profile{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.admin-messages{display:flex;flex-direction:column;gap:8px}
+.admin-message{background:var(--peach-soft);border-radius:14px;padding:10px 12px;
+  display:flex;flex-direction:column;gap:2px;word-wrap:break-word}
+.admin-message time{font-size:11px;color:var(--muted)}
+.account-status-card{display:flex;flex-direction:column;gap:10px}
+@media(max-width:560px){.admin-people{grid-template-columns:1fr}}

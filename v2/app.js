@@ -148,6 +148,9 @@ const state = {
   snoozeChoice: null, blockedProfiles: null,
   notifyChannel: null, notifyDots: { matches:false, groups:false, likes:false },
   pushStatus: "unknown", pushBusy: false,
+  moderationRole: null, accountStatus: null, moderationSetupMissing: false,
+  adminTab: "open", adminQueue: [], adminAppeals: [], adminLoading: false,
+  adminError: "", adminDecision: null, appealDraft: "",
   verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "", chatDraft: "",
 };
@@ -193,6 +196,9 @@ function resetUserState() {
     feedbackDraft: { category: "", message: "", contact: "" }, feedbackSent: false,
     snoozeChoice: null, blockedProfiles: null,
     notifyDots: { matches:false, groups:false, likes:false }, pushStatus: "unknown", pushBusy: false,
+    moderationRole: null, accountStatus: null, moderationSetupMissing: false,
+    adminTab: "open", adminQueue: [], adminAppeals: [], adminLoading: false,
+    adminError: "", adminDecision: null, appealDraft: "",
   verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   });
   state.blockedIds = new Set(); signedPhotoCache.clear();
@@ -349,9 +355,12 @@ async function onSession(session, event) {
   try {
     await loadProfile();
     await loadBlocked();
-    if (!profileComplete(state.profile)) {
+    await loadModerationState();
+    if (accountRestricted()) {
+      state.view = "restricted"; state.settingsPanel = false;
+    } else if (!profileComplete(state.profile)) {
       if (state.view !== "register" || !state.reg) startRegistration();
-    } else if (!["app","chat","group-chat","settings","edit"].includes(state.view)) {
+    } else if (!["app","chat","group-chat","settings","edit","admin"].includes(state.view)) {
       state.view = "app";
     }
   } catch (e) {
@@ -359,8 +368,8 @@ async function onSession(session, event) {
     state.view = "app";
   }
   render();
-  if (state.view === "app") { loadDeck(); loadMatches(); loadLikes(); loadGroups(); }
-  if (state.user && profileComplete(state.profile)) startNotifyChannel();
+  if (state.view === "app" && !accountRestricted()) { loadDeck(); loadMatches(); loadLikes(); loadGroups(); }
+  if (state.user && profileComplete(state.profile) && !accountRestricted()) startNotifyChannel();
 }
 if (sb) sb.auth.onAuthStateChange((event, session) => { if (booted) onSession(session, event); });
 (async () => {
@@ -2266,6 +2275,211 @@ async function deleteChat() {
   render(); toast("Chat deleted");
 }
 
+
+/* ---------------- Stage 12 moderation admin ----------------
+   Role/status are decided in Postgres (SQL018). The Admin row is
+   shown only when get_my_moderation_role() returns admin/moderator;
+   every queue/decide RPC re-checks the role server-side. Before
+   SQL018 both RPCs are missing and the app behaves as before. */
+const accountRestricted = () =>
+  ["suspended","banned"].includes(state.accountStatus?.status);
+async function loadModerationState() {
+  state.moderationRole = null; state.accountStatus = null;
+  state.moderationSetupMissing = false;
+  if (!state.user) return;
+  const [roleRes, statusRes] = await Promise.all([
+    sb.rpc("get_my_moderation_role"),
+    sb.rpc("get_my_account_status"),
+  ]);
+  if (roleRes.error || statusRes.error) {
+    const msg = (roleRes.error?.message || "") + (statusRes.error?.message || "");
+    if (/function|schema cache|does not exist/i.test(msg)) {
+      state.moderationSetupMissing = true; return;
+    }
+    return; // never lock a user out on a transient moderation read
+  }
+  state.moderationRole = roleRes.data || null;
+  state.accountStatus = statusRes.data || { status: "active" };
+}
+const moderationDate = value => value ? new Date(value).toLocaleString(appLocale(),
+  { timeZone: "Europe/Warsaw", day: "numeric", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit" }) : "";
+const REPORT_REASON_LABELS = { spam: "Spam or scam", harassment: "Harassment",
+  fake_profile: "Fake profile", inappropriate_photo: "Inappropriate photo",
+  underage: "Underage", other: "Other" };
+const ACCOUNT_STATUS_LABELS = { active: "Active", warned: "Warned",
+  suspended: "Suspended", banned: "Banned" };
+function appealHtml() {
+  const a = state.accountStatus || {};
+  if (a.appeal_status === "pending")
+    return `<p class="note" style="text-align:left">Appeal sent. We will check it.</p>`;
+  if (a.appeal_status)
+    return `<p class="note" style="text-align:left">Appeal ${esc(a.appeal_status)}${a.appeal_decision_reason ? `: <span data-user-content>${esc(a.appeal_decision_reason)}</span>` : ""}</p>`;
+  if (!a.can_appeal) return "";
+  return `<label class="field">Appeal (once)<textarea id="appeal-message" maxlength="1000"
+      placeholder="Tell us what happened">${esc(state.appealDraft || "")}</textarea></label>
+    <p class="error" id="appeal-error"></p>
+    <button class="btn primary" data-act="appeal-submit">Send appeal</button>`;
+}
+function accountStatusCardHtml() {
+  const a = state.accountStatus;
+  if (!a || (a.status === "active" && !a.appeal_status)) return "";
+  const title = a.status === "warned" ? "Account warning"
+    : a.status === "suspended" ? "Account suspended"
+    : a.status === "banned" ? "Account banned" : "Account status";
+  return `<div class="card account-status-card" style="margin-bottom:16px">
+    <div class="group-label">${title}</div>
+    ${a.reason ? `<p class="note" style="text-align:left">Reason: <span data-user-content>${esc(a.reason)}</span></p>` : ""}
+    ${a.status === "suspended" && a.suspended_until
+      ? `<p class="note" style="text-align:left">Until ${esc(moderationDate(a.suspended_until))} (Warsaw time).</p>` : ""}
+    ${appealHtml()}
+  </div>`;
+}
+function viewRestricted() {
+  const a = state.accountStatus || {};
+  return `<main class="screen settings-screen">
+    <div class="topbar">${logo(true)}<span style="width:46px"></span></div>
+    <h2 class="account-title">${a.status === "banned" ? "Account banned" : "Account suspended"}</h2>
+    ${accountStatusCardHtml()}
+    <div class="card"><p class="note" style="text-align:left">Swipe, Likes, chats and groups are paused for this account. You can appeal once, log out, or delete your account.</p></div>
+    <div class="card" style="margin-top:16px">
+      <button class="menu-row" data-act="logout">Log out <span class="chev">›</span></button>
+    </div>
+    <div class="card account-danger" style="margin-top:16px">
+      <button class="menu-row danger" data-act="delete-account">Delete account</button>
+    </div></main>`;
+}
+async function loadModerationQueue() {
+  if (!state.moderationRole || state.adminLoading) return;
+  state.adminLoading = true; state.adminError = "";
+  if (state.view === "admin") render();
+  try {
+    if (state.adminTab === "appeals") {
+      const { data, error } = await sb.rpc("get_moderation_appeals",
+        { p_status: "pending", p_limit: 50 });
+      if (error) throw error;
+      state.adminAppeals = Array.isArray(data) ? data : [];
+    } else {
+      const { data, error } = await sb.rpc("get_moderation_queue",
+        { p_status: state.adminTab, p_limit: 50 });
+      if (error) throw error;
+      state.adminQueue = Array.isArray(data) ? data : [];
+    }
+  } catch (e) {
+    state.adminError = /moderator only/i.test(e.message || "")
+      ? "Admin access is not switched on for this account."
+      : (e.message || "Could not load the queue.");
+  } finally {
+    state.adminLoading = false;
+    if (state.view === "admin") render();
+  }
+}
+function moderationPersonHtml(person, fallback) {
+  if (!person) return `<span data-user-content>${esc(fallback)}</span>`;
+  return `<span class="admin-person">${thumb(person)}
+    <span><b data-user-content>${esc(person.first_name || fallback)}${person.age ? `, ${esc(person.age)}` : ""}</b>
+    <span class="row-sub" data-user-content>${esc(person.location || "")}</span></span></span>`;
+}
+function moderationEvidenceHtml(item) {
+  const ev = item.evidence || {};
+  const profile = ev.reported_profile || item.reported;
+  const messages = Array.isArray(ev.messages) ? ev.messages : [];
+  return `<details class="admin-evidence"><summary>Evidence</summary>
+    ${profile ? `<div class="admin-evidence-profile">
+      ${moderationPersonHtml(profile, "Reported person")}
+      ${profile.bio ? `<p data-user-content>${esc(profile.bio)}</p>` : ""}
+      ${(profile.interests || []).length ? `<div class="chips">${profile.interests.map(i => `<span class="chip on">${esc(i)}</span>`).join("")}</div>` : ""}
+      <p class="note" style="text-align:left">${profile.verified ? "Verified photo ✓ · " : ""}Account: ${esc(ACCOUNT_STATUS_LABELS[profile.account_status] || profile.account_status || "Active")}</p>
+    </div>` : ""}
+    ${messages.length ? `<div class="admin-messages">${messages.map(m => `
+      <div class="admin-message"><b data-user-content>${esc(m.sender_name || "Member")}</b>
+      <span data-user-content>${m.message_type === "voice" ? `Voice message${m.duration_seconds ? ` · ${esc(m.duration_seconds)}s` : ""}` : esc(m.body || "")}</span>
+      <time>${esc(moderationDate(m.created_at))}</time></div>`).join("")}</div>`
+      : `<p class="note" style="text-align:left">No recent messages in this report.</p>`}
+    ${(item.prior_actions || []).length ? `<div class="group-label">Earlier actions</div>
+      ${item.prior_actions.map(a => `<p class="note" style="text-align:left">${esc(moderationDate(a.created_at))} · ${esc(a.action)}${a.reason ? `: <span data-user-content>${esc(a.reason)}</span>` : ""}</p>`).join("")}` : ""}
+  </details>`;
+}
+function adminReportCard(item) {
+  const open = ["open","reviewing"].includes(item.status);
+  const assignedToMe = item.assigned_to && state.user && item.assigned_to === state.user.id;
+  return `<article class="card admin-card">
+    <div class="admin-card-head"><b>${esc(REPORT_REASON_LABELS[item.reason] || item.reason)}</b>
+      <span class="tag">${esc(item.status)}</span></div>
+    <p class="note" style="text-align:left">${esc(moderationDate(item.created_at))} · ${item.source === "group_report" ? "Group report" : "Profile report"}${item.group ? ` · <span data-user-content>${esc(item.group.name)}</span>` : ""}</p>
+    <div class="admin-people">
+      <div><span class="row-sub">Reported</span>${moderationPersonHtml(item.reported, "No reported user")}</div>
+      <div><span class="row-sub">Reporter</span>${moderationPersonHtml(item.reporter, "Reporter")}</div>
+    </div>
+    ${item.details ? `<p data-user-content>${esc(item.details)}</p>` : ""}
+    <p class="note" style="text-align:left">Account: ${esc(ACCOUNT_STATUS_LABELS[item.target_status] || item.target_status || "—")}${item.assignee ? ` · Assigned: <span data-user-content>${esc(item.assignee.first_name || "")}</span>` : ""}${item.action_taken ? ` · Action: ${esc(item.action_taken)}` : ""}${item.appeal_status ? ` · Appeal: ${esc(item.appeal_status)}` : ""}</p>
+    ${moderationEvidenceHtml(item)}
+    ${open ? `<div class="admin-actions">
+      ${assignedToMe
+        ? `<button class="btn ghost small" data-act="admin-unassign" data-source="${esc(item.source)}" data-id="${esc(item.id)}">Unassign</button>`
+        : `<button class="btn ghost small" data-act="admin-assign" data-source="${esc(item.source)}" data-id="${esc(item.id)}">Assign to me</button>`}
+      <button class="btn ghost small" data-act="admin-decide-open" data-source="${esc(item.source)}" data-id="${esc(item.id)}" data-value="dismiss">Dismiss</button>
+      ${item.target_user_id ? `
+      <button class="btn ghost small" data-act="admin-decide-open" data-source="${esc(item.source)}" data-id="${esc(item.id)}" data-value="warn">Warn</button>
+      <button class="btn ghost small" data-act="admin-decide-open" data-source="${esc(item.source)}" data-id="${esc(item.id)}" data-value="suspend">Suspend</button>
+      <button class="btn danger small" data-act="admin-decide-open" data-source="${esc(item.source)}" data-id="${esc(item.id)}" data-value="ban">Ban</button>` : ""}
+    </div>` : ""}
+  </article>`;
+}
+function adminAppealCard(item) {
+  const action = item.action || {};
+  return `<article class="card admin-card">
+    <div class="admin-card-head"><b>Appeal</b><span class="tag">${esc(item.status)}</span></div>
+    <p class="note" style="text-align:left">${esc(moderationDate(item.created_at))} · ${esc(action.action || "")}${action.duration_days ? ` · ${esc(action.duration_days)} days` : ""} · Account: ${esc(ACCOUNT_STATUS_LABELS[item.target_status] || item.target_status || "—")}</p>
+    ${moderationPersonHtml(item.user, "Member")}
+    ${action.reason ? `<p class="note" style="text-align:left">Reason: <span data-user-content>${esc(action.reason)}</span></p>` : ""}
+    <p data-user-content>${esc(item.message)}</p>
+    ${item.status === "pending" ? `<div class="admin-actions">
+      <button class="btn ghost small" data-act="admin-appeal-open" data-id="${esc(item.id)}" data-value="uphold">Uphold</button>
+      <button class="btn primary small" data-act="admin-appeal-open" data-id="${esc(item.id)}" data-value="overturn">Overturn</button>
+    </div>` : ""}
+  </article>`;
+}
+function viewAdmin() {
+  if (!state.moderationRole) return `<main class="screen">
+    <div class="empty"><div class="big">Admin</div>
+    <p class="note">Admin access is not switched on for this account.</p>
+    <button class="btn primary small" data-act="admin-back">Back</button></div></main>`;
+  const tab = (value, label) => `<button data-act="admin-tab" data-value="${value}"
+    class="${state.adminTab === value ? "on" : ""}" ${state.adminTab === value ? 'aria-current="page"' : ""}>${label}</button>`;
+  const items = state.adminTab === "appeals" ? state.adminAppeals : state.adminQueue;
+  return `<main class="screen settings-screen admin-screen">
+    <div class="topbar"><button class="icon-btn" data-act="admin-back" aria-label="Back">←</button>
+      ${logo(true)}<button class="btn ghost small" data-act="admin-refresh">Refresh</button></div>
+    <h2 class="account-title">Admin</h2>
+    <p class="note" style="text-align:left">Moderation queue · ${esc(state.moderationRole)}</p>
+    <div class="subtabs admin-tabs">${tab("open","Open")}${tab("reviewing","Reviewing")}${tab("actioned","Actioned")}${tab("dismissed","Dismissed")}${tab("appeals","Appeals")}</div>
+    ${state.adminError ? `<div class="empty"><div class="big">Could not load</div><p class="note">${esc(state.adminError)}</p>
+      <button class="btn primary small" data-act="admin-refresh">Try again</button></div>`
+    : state.adminLoading ? `<div class="empty"><div class="big">Loading…</div></div>`
+    : items.length ? `<div class="admin-list">${items.map(item =>
+        state.adminTab === "appeals" ? adminAppealCard(item) : adminReportCard(item)).join("")}</div>`
+    : `<div class="empty"><div class="big">Nothing here</div><p class="note">No ${state.adminTab === "appeals" ? "appeals" : "reports"} waiting.</p></div>`}
+  </main>`;
+}
+function moderationDecisionSheet() {
+  const d = state.adminDecision; if (!d) return;
+  const isAppeal = d.kind === "appeal";
+  const title = isAppeal
+    ? (d.action === "overturn" ? "Overturn appeal?" : "Uphold appeal?")
+    : ({ dismiss: "Dismiss report?", warn: "Warn account?",
+         suspend: "Suspend account?", ban: "Ban account?" }[d.action] || "Confirm?");
+  const days = [1,3,7,30].map(n => `<button type="button" class="chip${d.duration === n ? " on" : ""}"
+    data-act="admin-duration" data-value="${n}" aria-pressed="${d.duration === n}">${n === 1 ? "1 day" : n === 7 ? "1 week" : n === 30 ? "1 month" : `${n} days`}</button>`).join("");
+  openSheet(`<h3>${title}</h3>
+    ${!isAppeal && d.action === "suspend" ? `<div class="group-label">How long?</div><div class="chips snooze-choices">${days}</div>` : ""}
+    <label class="field">Reason<textarea id="admin-reason" maxlength="500"
+      placeholder="Short, kind, clear">${esc(d.reason || "")}</textarea></label>
+    <p class="error" id="admin-decision-error"></p>
+    <button class="btn ${d.action === "ban" ? "danger" : "primary"}" data-act="admin-decide-confirm">Confirm</button>
+    <button class="btn ghost" data-act="sheet-close">Cancel</button>`);
+}
+
 /* ---------------- Settings panel / Account / Edit ---------------- */
 const snoozeActive = () => !!(state.profile?.snoozed_until
   && new Date(state.profile.snoozed_until) > new Date());
@@ -2560,6 +2774,7 @@ function settingsPanelHtml() {
              <button class="btn primary" data-act="feedback-send">Send feedback</button>`}
         </div>` : ""}
         ${row("account-open","Account Settings")}
+        ${state.moderationRole ? row("admin-open","Admin") : ""}
       </nav>
     </aside></div>`;
 }
@@ -2591,6 +2806,7 @@ function viewSettings() {
       ${logo(true)}<span style="width:46px"></span></div>
     <h2 class="account-title">Account Settings</h2>
     ${setupBanner()}
+    ${accountStatusCardHtml()}
     <div class="card">
       <div class="group-label">Snooze</div>
       ${snoozed
@@ -3658,7 +3874,7 @@ function render() {
     welcome: viewWelcome, login: viewLogin, signup: viewSignup, forgot: viewForgot,
     "check-email": viewCheckEmail, recovery: viewRecovery, register: viewRegister,
     app: viewApp, chat: viewChat, "group-chat": viewGroupChat,
-    settings: viewSettings, edit: viewEdit,
+    settings: viewSettings, edit: viewEdit, admin: viewAdmin, restricted: viewRestricted,
   };
   app.innerHTML = (views[state.view] || viewWelcome)() + settingsPanelHtml();
   document.body.classList.toggle("sheet-open", state.settingsPanel || !!$("#sheet-root").innerHTML);
@@ -3955,7 +4171,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v27" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v28" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -3963,6 +4179,72 @@ document.addEventListener("click", async e => {
     },
     "account-open": () => { captureFeedback(); state.settingsPanel = false; state.settingsSection = null;
       state.view = "settings"; render(); },
+    "admin-open": () => { captureFeedback(); state.settingsPanel = false;
+      state.settingsSection = null; state.view = "admin"; render(); loadModerationQueue(); },
+    "admin-back": () => { state.view = "app"; state.settingsPanel = true; render(); },
+    "admin-tab": () => { state.adminTab = el.dataset.value; render(); loadModerationQueue(); },
+    "admin-refresh": () => loadModerationQueue(),
+    "admin-assign": async () => {
+      const { error } = await sb.rpc("assign_moderation_report", {
+        p_source: el.dataset.source, p_report_id: el.dataset.id, p_assign_to_me: true });
+      if (error) return toast(error.message || "Could not assign.");
+      toast("Assigned to you"); loadModerationQueue();
+    },
+    "admin-unassign": async () => {
+      const { error } = await sb.rpc("assign_moderation_report", {
+        p_source: el.dataset.source, p_report_id: el.dataset.id, p_assign_to_me: false });
+      if (error) return toast(error.message || "Could not unassign.");
+      toast("Unassigned"); loadModerationQueue();
+    },
+    "admin-decide-open": () => {
+      state.adminDecision = { kind: "report", source: el.dataset.source,
+        id: el.dataset.id, action: el.dataset.value, duration: null, reason: "" };
+      moderationDecisionSheet();
+    },
+    "admin-appeal-open": () => {
+      state.adminDecision = { kind: "appeal", id: el.dataset.id,
+        action: el.dataset.value, duration: null, reason: "" };
+      moderationDecisionSheet();
+    },
+    "admin-duration": () => {
+      if (!state.adminDecision) return;
+      state.adminDecision.duration = Number(el.dataset.value);
+      state.adminDecision.reason = $("#admin-reason")?.value || "";
+      moderationDecisionSheet();
+    },
+    "admin-decide-confirm": async () => {
+      const d = state.adminDecision; if (!d) return;
+      const reason = $("#admin-reason")?.value.trim() || "";
+      const err = $("#admin-decision-error");
+      if (reason.length < 3) { if (err) err.textContent = "Write a short reason."; return; }
+      if (d.kind === "report" && d.action === "suspend" && !d.duration) {
+        if (err) err.textContent = "Choose how long."; return;
+      }
+      const { error } = d.kind === "appeal"
+        ? await sb.rpc("decide_moderation_appeal", {
+            p_appeal_id: d.id, p_overturn: d.action === "overturn", p_reason: reason })
+        : await sb.rpc("decide_moderation_report", {
+            p_source: d.source, p_report_id: d.id, p_action: d.action,
+            p_reason: reason,
+            p_duration_days: d.action === "suspend" ? d.duration : null });
+      if (error) { if (err) err.textContent = error.message || "Could not save decision."; return; }
+      state.adminDecision = null; closeSheet();
+      toast(d.kind === "appeal" ? "Appeal decided" : "Decision saved");
+      loadModerationQueue(); loadDeck(); loadLikes(); loadMatches(); loadGroups();
+    },
+    "appeal-submit": async () => {
+      const message = $("#appeal-message")?.value.trim() || "";
+      state.appealDraft = message;
+      const err = $("#appeal-error");
+      if (message.length < 10) {
+        if (err) err.textContent = "Write a little more (10+ characters)."; return;
+      }
+      const { error } = await sb.rpc("submit_moderation_appeal", {
+        p_action_id: state.accountStatus?.action_id, p_message: message });
+      if (error) { if (err) err.textContent = error.message || "Appeal not sent."; return; }
+      state.appealDraft = "";
+      await loadModerationState(); render(); toast("Appeal sent. Thank you.");
+    },
     "snooze-choice": () => { state.snoozeChoice = Number(el.dataset.value); render(); },
     "snooze-confirm": async () => {
       if (!state.snoozeChoice) return toast("Choose how long.");
@@ -4302,6 +4584,7 @@ document.addEventListener("click", async e => {
     "report-reason","like-back","like-pass","like-profile-pass","like-profile-back",
     "voice-send","chat-msg-delete","crop-save","photo-make-main","photo-move","photo-delete",
     "feedback-send","snooze-confirm","snooze-wake","unblock",
+    "admin-assign","admin-unassign","admin-decide-confirm","appeal-submit",
   ]);
   if (guarded.has(act)) el.disabled = true;
   try {

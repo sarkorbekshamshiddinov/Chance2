@@ -83,7 +83,7 @@ create/join/chat test work.
 - Delete chat deletes match and messages for both people (open
   product decision).
 - Delete account wipes app data; deleting the auth user row needs
-  a server-side step. Photo moderation/admin tooling: later.
+  a server-side step. Moderation admin built in ?v=28; needs SQL018 run + founder admin bootstrap (MODERATION.md) before the Admin row appears.
 
 ## Test order
 
