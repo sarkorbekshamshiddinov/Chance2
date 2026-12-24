@@ -146,6 +146,7 @@ const state = {
   settingsPanel: false, settingsSection: null, settingsFieldsMissing: false,
   feedbackDraft: { category: "", message: "", contact: "" }, feedbackSent: false,
   snoozeChoice: null, blockedProfiles: null,
+  verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "", chatDraft: "",
 };
 function applyTheme() {
@@ -171,7 +172,7 @@ window.addEventListener("orientationchange", () => setTimeout(setViewportHeight,
 window.visualViewport?.addEventListener("resize", setViewportHeight);
 window.visualViewport?.addEventListener("scroll", setViewportHeight);
 function resetUserState() {
-  removeHint(); cleanupVoice(); stopVoicePlayer(); signedVoiceUrls.clear();
+  removeHint(); cleanupVerification(); cleanupVoice(); stopVoicePlayer(); signedVoiceUrls.clear();
   if (state.channel && sb) sb.removeChannel(state.channel);
   if (state.groupChannel && sb) sb.removeChannel(state.groupChannel);
   Object.assign(state, {
@@ -188,6 +189,7 @@ function resetUserState() {
     settingsPanel: false, settingsSection: null, settingsFieldsMissing: false,
     feedbackDraft: { category: "", message: "", contact: "" }, feedbackSent: false,
     snoozeChoice: null, blockedProfiles: null,
+  verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   });
   state.blockedIds = new Set();
   Object.keys(editState).forEach(k => delete editState[k]);
@@ -2433,6 +2435,127 @@ function photosGridHtml() {
     }).join("")}</div>
     <input id="r-photo" type="file" accept="image/*,.heic,.heif,.avif,.gif,.bmp,.tif,.tiff,.jfif,.jxl,.svg" class="file-hidden" aria-label="Choose photo">`;
 }
+
+const VERIFY_POSES = ["Look at the camera and smile","Turn your head a little left","Turn your head a little right","Raise one hand near your face","Look up, then at the camera"];
+function cleanupVerification() {
+  const v = state.verification; if (!v) return;
+  v.stream?.getTracks?.().forEach(t => t.stop()); v.stream = null;
+  if (v.url?.startsWith("blob:")) URL.revokeObjectURL(v.url);
+  v.blob = null; v.url = ""; if (v.stage !== "idle") v.stage = "idle";
+}
+async function loadVerification() {
+  const v = state.verification;
+  if (!sb || !state.user || v.loading) return;
+  v.loading = true;
+  const { data, error } = await sb.from("verification_requests")
+    .select("id,status,pose,main_photo_url,created_at,decided_at,decision_reason")
+    .eq("user_id", state.user.id).order("created_at", { ascending:false }).limit(1).maybeSingle();
+  v.loading = false; v.loaded = true;
+  if (error) { v.setupMissing = /relation|table|schema cache|does not exist/i.test(error.message || ""); v.request = null; }
+  else { v.setupMissing = false; v.request = data || null; }
+  if (state.view === "edit" && state.editChapter === "verification") render();
+}
+function verificationStatus() {
+  const v = state.verification, r = v.request;
+  if (state.profile?.verified) return "approved";
+  if (r?.status === "pending") return "pending";
+  if (r?.status === "approved") return "paused";
+  if (r?.status === "rejected") return "rejected";
+  return "none";
+}
+function verificationHtml() {
+  const v = state.verification, status = verificationStatus();
+  if (!v.loaded && !v.loading) loadVerification();
+  if (v.stage === "camera") return `<div class="verify-box">
+    <div class="big">Live photo</div><p class="note">${esc(v.pose)}</p>
+    <video id="verify-video" class="verify-video" autoplay playsinline muted aria-label="Live camera"></video>
+    ${v.error ? `<p class="error">${esc(v.error)}</p>` : ""}
+    <div class="crop-actions"><button class="btn ghost" data-act="verify-cancel">Cancel</button>
+    <button class="btn primary" data-act="verify-capture">Take live photo</button></div></div>`;
+  if (v.stage === "preview") return `<div class="verify-box">
+    <div class="big">Check your live photo</div><p class="note">${esc(v.pose)}</p>
+    <img class="verify-video" src="${esc(v.url)}" alt="">
+    ${v.error ? `<p class="error">${esc(v.error)}</p>` : ""}
+    <div class="crop-actions"><button class="btn ghost" data-act="verify-retake">Retake</button>
+    <button class="btn primary" data-act="verify-submit" ${v.busy ? "disabled" : ""}>${v.busy ? "Sending…" : "Send for checking"}</button></div></div>`;
+  const statusHtml = status === "approved"
+    ? `<div class="empty"><div class="big">Verified photo ✓</div><p class="note">Badge matches main photo. Changing main photo pauses the badge until checked.</p></div>`
+    : status === "pending"
+    ? `<div class="empty"><div class="big">Checking your live photo</div><p class="note">No badge yet. We compare it with your main photo, then delete the live photo after the decision.</p>
+       <button class="btn ghost" data-act="verify-withdraw">Withdraw request</button></div>`
+    : status === "paused"
+    ? `<div class="empty"><div class="big">Badge paused</div><p class="note">Your main photo changed. Verify again so the badge can return.</p></div>`
+    : status === "rejected"
+    ? `<div class="empty"><div class="big">Not verified yet</div><p class="note">The live photo did not match clearly. Try again in good light.</p></div>`
+    : `<div class="empty"><div class="big">Not verified yet</div><p class="note">Optional, but strongly recommended. People trust a verified photo.</p></div>`;
+  if (status === "approved" || status === "pending") return statusHtml;
+  return `${statusHtml}<div class="verify-box">
+    <p class="note">Live camera only — no gallery. We ask for a pose, compare the live photo with your main photo, and delete the live photo after the decision. It is never shown on your profile.</p>
+    <label class="verify-consent"><input type="checkbox" id="verify-consent" ${v.consent ? "checked" : ""}>
+      <span>I agree Chance may process this live photo, including face comparison, only to verify my main photo. I can withdraw before a decision.</span></label>
+    ${v.setupMissing ? `<div class="setup-banner" style="margin:0">Chance is finishing setup. Verification sends after setup.</div>` : ""}
+    ${v.error ? `<p class="error">${esc(v.error)}</p>` : ""}
+    <button class="btn primary" data-act="verify-start" ${v.consent && !v.setupMissing ? "" : "disabled"}>Start live photo</button></div>`;
+}
+async function startVerificationCamera() {
+  const v = state.verification; v.error = "";
+  if (!v.consent) { v.error = "Agree first, then start."; render(); return; }
+  if (!navigator.mediaDevices?.getUserMedia) { v.error = "Camera is not available in this browser."; render(); return; }
+  v.pose = VERIFY_POSES[Math.floor(Math.random() * VERIFY_POSES.length)];
+  try {
+    v.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+    v.stage = "camera"; render();
+    requestAnimationFrame(() => { const el = $("#verify-video"); if (el) { el.srcObject = v.stream; el.play?.().catch(()=>{}); } });
+  } catch { v.error = "Camera permission was not given. Allow camera, then try again."; render(); }
+}
+async function captureVerification() {
+  const v = state.verification, video = $("#verify-video");
+  if (!video?.videoWidth) { v.error = "Camera is still starting. Wait a second."; render(); return; }
+  const scale = Math.min(1, 900 / video.videoWidth);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+  v.blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.9));
+  if (!v.blob) { v.error = "Photo could not be taken. Try again."; render(); return; }
+  v.stream?.getTracks?.().forEach(t => t.stop()); v.stream = null;
+  if (v.url?.startsWith("blob:")) URL.revokeObjectURL(v.url);
+  v.url = URL.createObjectURL(v.blob); v.stage = "preview"; v.error = ""; render();
+}
+async function submitVerification() {
+  const v = state.verification;
+  if (!v.blob || v.busy) return;
+  v.busy = true; v.error = ""; render();
+  const path = `${state.user.id}/${crypto.randomUUID ? crypto.randomUUID() : Date.now()}.jpg`;
+  let uploaded = false;
+  try {
+    const up = await sb.storage.from("verification-live").upload(path, v.blob, { contentType: "image/jpeg", upsert: false });
+    if (up.error) throw up.error; uploaded = true;
+    const { data, error } = await sb.from("verification_requests").insert({
+      user_id: state.user.id, storage_path: path, pose: v.pose,
+      main_photo_url: state.profile?.avatar_url || null,
+      consent_at: new Date().toISOString(), consent_version: "live-photo-v1",
+    }).select("id,status,pose,main_photo_url,created_at,decided_at,decision_reason").single();
+    if (error) throw error;
+    v.request = data; cleanupVerification(); v.loaded = true; render();
+    toast("Live photo sent for checking");
+  } catch (e) {
+    if (uploaded) await sb.storage.from("verification-live").remove([path]).catch(()=>{});
+    v.setupMissing = /bucket|relation|table|schema cache|does not exist/i.test(e.message || "");
+    v.error = v.setupMissing ? "Chance is finishing setup. Verification sends after setup." : (e.message || "Could not send. Try again.");
+    render();
+  } finally { v.busy = false; if (state.view === "edit") render(); }
+}
+async function withdrawVerification() {
+  const v = state.verification, r = v.request;
+  if (!r || r.status !== "pending") return;
+  try {
+    const { data: row } = await sb.from("verification_requests").select("storage_path").eq("id", r.id).maybeSingle();
+    if (row?.storage_path) await sb.storage.from("verification-live").remove([row.storage_path]);
+    const { error } = await sb.from("verification_requests").delete().eq("id", r.id).eq("status", "pending");
+    if (error) throw error;
+    v.request = null; v.consent = false; render(); toast("Verification withdrawn");
+  } catch (e) { toast(e.message || "Could not withdraw. Try again."); }
+}
 function viewEdit() {
   const p = state.profile;
   if (!editState.draft) initEdit();
@@ -2502,11 +2625,7 @@ function viewEdit() {
       </div>`;
   } else {
     title = "Verification";
-    body = p.verified
-      ? `<div class="empty"><div class="big">Verified photo ✓</div>
-         <p class="note">Badge matches main photo. Changing main photo pauses the badge until checked.</p></div>`
-      : `<div class="empty"><div class="big">Not verified yet</div>
-         <p class="note">Live-photo verification opens soon. Your main photo should be solo with a clear face.</p></div>`;
+    body = verificationHtml();
   }
   return `<main class="reg">
     <button class="back" data-act="edit-chapters">← Edit Profile</button>
@@ -3308,6 +3427,7 @@ function render() {
     input.oninput = handler;
     input.oncompositionend = handler;
   };
+  const vc = $("#verify-consent"); if (vc) vc.onchange = () => { state.verification.consent = vc.checked; render(); };
   bindSearch("group-search", v => { state.groupQuery = v; });
   bindSearch("place-search", v => { state.placeQuery = v; });
   scheduleHint();
@@ -3564,7 +3684,7 @@ document.addEventListener("click", async e => {
     "hint-got-it": () => dismissHint(),
     "hints-replay": () => { replayHints(); },
     "settings-back": () => { state.view = "app"; state.settingsPanel = true; render(); },
-    "settings-back2": () => {
+    "settings-back2": () => { cleanupVerification();
       if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
       state.crop = null; state.editChapter = null;
       Object.keys(editState).forEach(k => delete editState[k]);
@@ -3578,7 +3698,7 @@ document.addEventListener("click", async e => {
       initEdit(); state.view = "edit"; render(); loadMyPhotos();
     },
     "edit-chapter": () => { captureEditFields(); state.editChapter = el.dataset.value; render(); },
-    "edit-chapters": () => { captureEditFields();
+    "edit-chapters": () => { captureEditFields(); cleanupVerification();
       if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
       state.crop = null; state.editChapter = null; render(); },
     "edit-toggle": () => { captureEditFields();
@@ -3657,6 +3777,12 @@ document.addEventListener("click", async e => {
       state.crop.zoom = Math.min(3, (state.crop.zoom || 1) + 0.5); render(); } },
     "crop-use-anyway": () => { if (state.crop) { captureFormFields();
       state.crop.warningsOk = true; render(); } },
+    "verify-start": () => startVerificationCamera(),
+    "verify-capture": () => captureVerification(),
+    "verify-retake": () => { cleanupVerification(); startVerificationCamera(); },
+    "verify-cancel": () => { cleanupVerification(); render(); },
+    "verify-submit": () => submitVerification(),
+    "verify-withdraw": () => withdrawVerification(),
     "edit-save": () => saveEdit(el),
     "theme": () => { captureFeedback(); localStorage.setItem("chanceV2Theme", el.dataset.value); applyTheme(); render(); },
     "logout": async () => { const {error}=await sb.auth.signOut(); if(error) toast("Could not log out. Try again."); },
@@ -3669,6 +3795,9 @@ document.addEventListener("click", async e => {
         const { data: files, error: listError } = await sb.storage.from("profile-photos").list(state.user.id, { limit: 1000 });
         if (listError) throw listError;
         const paths = (files || []).filter(f => f.name).map(f => `${state.user.id}/${f.name}`);
+        const { data: vfiles } = await sb.storage.from("verification-live").list(state.user.id, { limit: 1000 });
+        const vpaths = (vfiles || []).filter(f => f.name).map(f => `${state.user.id}/${f.name}`);
+        if (vpaths.length) await sb.storage.from("verification-live").remove(vpaths);
         if (paths.length) { const { error: removeError } = await sb.storage.from("profile-photos").remove(paths); if (removeError) throw removeError; }
       } catch { return toast("Photos could not be deleted. Try again."); }
       const { error } = await sb.rpc("delete_my_account_data");
