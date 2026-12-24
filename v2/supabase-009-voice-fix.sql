@@ -8,12 +8,17 @@
 --  1. Bucket mime allowlist becomes audio/* so a recorder type
 --     like audio/webm;codecs=opus can never be rejected for its
 --     codec parameter (frontend ?v=13 also sends base mime only).
---  2. can_access_voice_path gains an explicit p_user_id argument;
---     storage policies pass auth.uid() explicitly and the helper
---     passes that uid on to is_group_member/is_match_participant,
---     instead of relying on nested default-arg auth.uid() calls
---     inside storage RLS evaluation.
---  3. Send RPCs pass v_uid explicitly to the same helpers.
+--  2. Voice works in Matches, fails only in group chat, so the
+--     group branch is made self-contained: can_access_voice_path
+--     gains an explicit p_user_id argument, storage policies pass
+--     auth.uid() explicitly, and membership/participant checks are
+--     inlined in the security-definer helper (group: joined member
+--     + group not ended) instead of nested default-arg
+--     is_group_member/is_match_participant calls inside storage
+--     RLS evaluation. The old group-only extra `exists (groups)`
+--     subquery in the insert policy is removed (ended check now
+--     lives in the helper; RPC still rejects ended groups).
+--  3. send_group_voice inlines its joined-member check too.
 --  4. Grants re-asserted; PostgREST schema cache reload notified.
 -- Security model unchanged: private bucket, own-path insert only
 -- inside a match you belong to / joined non-ended group, select
@@ -48,9 +53,16 @@ begin
   if v_file = '' or split_part(p_path, '/', 5) <> '' then return false; end if;
   if v_conv !~* v_uuid_re or v_owner !~* v_uuid_re then return false; end if;
   if v_kind = 'match' then
-    return public.is_match_participant(v_conv::uuid, p_user_id);
+    return exists (select 1 from public.matches m
+                   where m.id = v_conv::uuid
+                     and (m.user_a = p_user_id or m.user_b = p_user_id));
   elsif v_kind = 'group' then
-    return public.is_group_member(v_conv::uuid, p_user_id);
+    return exists (select 1 from public.group_members gm
+                   join public.groups g on g.id = gm.group_id
+                   where gm.group_id = v_conv::uuid
+                     and gm.user_id = p_user_id
+                     and gm.status = 'joined'
+                     and (g.ends_at is null or g.ends_at > now()));
   end if;
   return false;
 end $$;
@@ -78,10 +90,6 @@ create policy "voice_insert_own" on storage.objects
     bucket_id = 'voice-messages'
     and split_part(name, '/', 3) = auth.uid()::text
     and public.can_access_voice_path(name, auth.uid())
-    and (split_part(name, '/', 1) <> 'group'
-         or exists (select 1 from public.groups g
-                    where g.id::text = split_part(name, '/', 2)
-                      and (g.ends_at is null or g.ends_at > now())))
   );
 
 drop policy if exists "voice_select_participant" on storage.objects;
@@ -116,7 +124,9 @@ begin
      or p_audio_path not like 'match/' || p_match_id::text || '/' || v_uid::text || '/%' then
     raise exception 'invalid audio path';
   end if;
-  if not public.is_match_participant(p_match_id, v_uid) then
+  if not exists (select 1 from public.matches m
+                 where m.id = p_match_id
+                   and (m.user_a = v_uid or m.user_b = v_uid)) then
     raise exception 'match not found';
   end if;
   if exists (select 1 from public.matches m
@@ -151,7 +161,9 @@ begin
      or p_audio_path not like 'group/' || p_group_id::text || '/' || v_uid::text || '/%' then
     raise exception 'invalid audio path';
   end if;
-  if not public.is_group_member(p_group_id, v_uid) then
+  if not exists (select 1 from public.group_members gm
+                 where gm.group_id = p_group_id and gm.user_id = v_uid
+                   and gm.status = 'joined') then
     raise exception 'members only';
   end if;
   if exists (select 1 from public.groups g
