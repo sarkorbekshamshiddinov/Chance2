@@ -191,7 +191,7 @@ function resetUserState() {
     snoozeChoice: null, blockedProfiles: null,
   verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   });
-  state.blockedIds = new Set();
+  state.blockedIds = new Set(); signedPhotoCache.clear();
   Object.keys(editState).forEach(k => delete editState[k]);
   ["chanceV2HiddenGroups","chanceV2SavedPlaces","chanceV2HiddenMsgs",
    "chanceV2HiddenGroupMsgs","chanceV2Filters3"].forEach(k => localStorage.removeItem(k));
@@ -251,9 +251,68 @@ function photosOf(p) {
   if (!list.length && p?.avatar_url) list.push(p.avatar_url);
   return list;
 }
+/* Stage 10 private profile photos: DB may hold a storage path (new) or an
+   old public URL. Display always via short-lived signed URLs, batch-signed
+   and cached; before SQL016 the public URL is the graceful fallback. */
+const signedPhotoCache = new Map(); // path -> {url, exp}
+const PHOTO_PLACEHOLDER = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+function photoPath(value) {
+  if (!value || typeof value !== "string") return "";
+  const clean = value.split("?")[0];
+  const marker = "/profile-photos/";
+  if (clean.includes(marker)) {
+    try { return decodeURIComponent(clean.split(marker)[1]); } catch { return clean.split(marker)[1]; }
+  }
+  if (/^https?:\/\//i.test(value) || value.startsWith("blob:") || value.startsWith("data:")) return "";
+  return clean.replace(/^\/+/, "");
+}
+function photoSrc(value) {
+  const path = photoPath(value);
+  if (!path) return value || "";
+  const hit = signedPhotoCache.get(path);
+  if (hit && hit.exp > Date.now() + 60000) return hit.url;
+  return PHOTO_PLACEHOLDER;
+}
+function photoAttrs(value) {
+  const path = photoPath(value);
+  return path ? ` data-photo-path="${esc(path)}" data-photo-fallback="${esc(value)}"` : "";
+}
+function photoImg(value, extra="") {
+  return value ? `<img src="${esc(photoSrc(value))}" alt=""${photoAttrs(value)}${extra}>` : "";
+}
+async function hydratePhotos(root) {
+  if (!root || !sb || !state.user) return;
+  const imgs = [...root.querySelectorAll("img[data-photo-path]")];
+  const paths = [...new Set(imgs.map(i => i.dataset.photoPath).filter(path => {
+    const hit = signedPhotoCache.get(path);
+    return !(hit && hit.exp > Date.now() + 60000);
+  }))];
+  if (paths.length) {
+    try {
+      const { data, error } = await sb.storage.from("profile-photos").createSignedUrls(paths, 3600);
+      if (error) throw error;
+      (data || []).forEach((row, i) => {
+        const path = row.path || paths[i];
+        if (row.signedUrl) signedPhotoCache.set(path, { url: row.signedUrl, exp: Date.now() + 3600000 });
+      });
+    } catch {
+      // Before SQL016 (or signing denied): old public URLs still display.
+      imgs.forEach(img => { if (img.dataset.photoFallback?.startsWith("http")) img.src = img.dataset.photoFallback; });
+    }
+  }
+  imgs.forEach(img => {
+    const hit = signedPhotoCache.get(img.dataset.photoPath);
+    if (hit && img.isConnected) {
+      img.src = hit.url;
+      const host = img.closest("[data-ambient]");
+      if (host) host.dataset.ambient = hit.url;
+    }
+  });
+  applyAmbient(root);
+}
 function thumb(p, cls="thumb") {
   const url = photosOf(p)[0];
-  return `<span class="${cls}"><span class="thumb-initials">${esc(initials(p?.first_name))}</span>${url ? `<img src="${esc(url)}" alt="">` : ""}</span>`;
+  return `<span class="${cls}"><span class="thumb-initials">${esc(initials(p?.first_name))}</span>${photoImg(url)}</span>`;
 }
 
 /* ---------------- boot / auth state ---------------- */
@@ -533,7 +592,7 @@ function cropHtml(existingUrl) {
   }
   if (existingUrl) {
     return `<button type="button" class="photo-pick" data-act="photo-choose">
-      <span class="photo-pick-label">Change photo</span><img src="${esc(existingUrl)}" alt=""></button>
+      <span class="photo-pick-label">Change photo</span>${photoImg(existingUrl)}</button>
       <button class="btn ghost" data-act="photo-choose">Change photo</button>`;
   }
   return `<button type="button" class="photo-pick" data-act="photo-choose">
@@ -856,15 +915,14 @@ async function uploadPhoto() {
     .upload(path, blob, { contentType: "image/jpeg", upsert: false });
   if (error) throw error;
   state.uploadedPath = path;
-  const { data } = sb.storage.from("profile-photos").getPublicUrl(path);
   await sb.from("profile_photos").update({ is_primary: false })
     .eq("user_id", state.user.id).eq("is_primary", true);
   const { error: rowErr } = await sb.from("profile_photos").insert({
-    user_id: state.user.id, storage_path: path, url: data.publicUrl,
+    user_id: state.user.id, storage_path: path, url: path,
     position: 0, is_primary: true,
   });
   if (rowErr) { await cleanupUploaded(); throw rowErr; }
-  return data.publicUrl;
+  return path;
 }
 async function finishRegistration(btn) {
   const r = state.reg, err = $("#r-error");
@@ -982,8 +1040,8 @@ function viewSwipe() {
   const photos = photosOf(p);
   const url = photos[Math.min(state.photoIdx, photos.length - 1)];
   return `<main class="swipe-wrap${url ? " ambient-wrap" : ""}">
-    <div class="swipe-photo" id="swipe-photo" tabindex="0" role="button" aria-label="Change picture"${url ? ` data-ambient="${esc(url)}"` : ""}>
-      ${url ? `<span class="ambient-halo" aria-hidden="true"></span><img src="${esc(url)}" alt="" data-initial="${esc(initials(p.first_name))}">`
+    <div class="swipe-photo" id="swipe-photo" tabindex="0" role="button" aria-label="Change picture"${url ? ` data-ambient="${esc(photoSrc(url))}"` : ""}>
+      ${url ? `<span class="ambient-halo" aria-hidden="true"></span><img src="${esc(photoSrc(url))}" alt=""${photoAttrs(url)} data-initial="${esc(initials(p.first_name))}">`
             : `<div class="swipe-initials">${esc(initials(p.first_name))}</div>`}
     </div>
     <div class="swipe-shade"></div>${top}
@@ -1651,8 +1709,8 @@ function viewMatches() {
       const idx = Math.min(state.likePhotoIdx[p.id] || 0, Math.max(photos.length - 1, 0));
       const url = photos[idx];
       return `<div class="like-card">
-        <button class="like-photo" data-act="like-photo" data-id="${esc(p.id)}" aria-label="Change picture"${url ? ` data-ambient="${esc(url)}"` : ""}>
-          ${url ? `<span class="ambient-halo" aria-hidden="true"></span>` : ""}${esc(initials(p.first_name))}${url ? `<img src="${esc(url)}" alt="">` : ""}
+        <button class="like-photo" data-act="like-photo" data-id="${esc(p.id)}" aria-label="Change picture"${url ? ` data-ambient="${esc(photoSrc(url))}"` : ""}>
+          ${url ? `<span class="ambient-halo" aria-hidden="true"></span>` : ""}${esc(initials(p.first_name))}${photoImg(url)}
           ${photos.length > 1 ? `<span class="dots like-dots">${photos.map((_,j)=>`<i class="${j===idx?"on":""}"></i>`).join("")}</span>` : ""}</button>
         <div class="like-body">
           <button class="like-name" data-act="like-profile" data-id="${esc(p.id)}"><b>${esc(p.first_name)}, ${esc(p.age)} ${p.verified?'<span class="verified">✓</span>':""}</b><span aria-hidden="true">›</span></button>
@@ -2394,13 +2452,13 @@ async function ensureMainPhotoRow() {
   if (state.myPhotos.some(ph => ph.slot === 0) || !state.profile?.avatar_url) return;
   const url = state.profile.avatar_url;
   const marker = "/profile-photos/";
-  const path = url.includes(marker) ? decodeURIComponent(url.split(marker)[1].split("?")[0]) : `${state.user.id}/main.jpg`;
+  const path = photoPath(url) || `${state.user.id}/main.jpg`;
   let { data, error } = await sb.from("profile_photos")
-    .insert({ user_id: state.user.id, storage_path: path, url, position: 0, is_primary: true, slot: 0 })
+    .insert({ user_id: state.user.id, storage_path: path, url: path, position: 0, is_primary: true, slot: 0 })
     .select("id,storage_path,url,position,is_primary").single();
   if (error && /slot|column|schema cache/i.test(error.message || "")) {
     ({ data, error } = await sb.from("profile_photos")
-      .insert({ user_id: state.user.id, storage_path: path, url, position: 0, is_primary: true })
+      .insert({ user_id: state.user.id, storage_path: path, url: path, position: 0, is_primary: true })
       .select("id,storage_path,url,position,is_primary").single());
   }
   if (error) throw error;
@@ -2429,7 +2487,7 @@ function photosGridHtml() {
       const ph = photoAtSlot(slot);
       return ph
         ? `<button type="button" class="photo-slot filled" data-act="photo-menu" data-slot="${slot}" aria-label="${label} photo">
-            <img src="${esc(ph.url)}" alt=""><span>${label}${slot === 0 ? " · Main" : ""}</span></button>`
+            ${photoImg(ph.storage_path || ph.url)}<span>${label}${slot === 0 ? " · Main" : ""}</span></button>`
         : `<button type="button" class="photo-slot" data-act="photo-add" data-slot="${slot}" aria-label="Add ${label} photo">
             <b>＋</b><span>${label}</span></button>`;
     }).join("")}</div>
@@ -2532,7 +2590,7 @@ async function submitVerification() {
     if (up.error) throw up.error; uploaded = true;
     const { data, error } = await sb.from("verification_requests").insert({
       user_id: state.user.id, storage_path: path, pose: v.pose,
-      main_photo_url: state.profile?.avatar_url || null,
+      main_photo_url: photoPath(state.profile?.avatar_url) || state.profile?.avatar_url || null,
       consent_at: new Date().toISOString(), consent_version: "live-photo-v1",
     }).select("id,status,pose,main_photo_url,created_at,decided_at,decision_reason").single();
     if (error) throw error;
@@ -2648,9 +2706,10 @@ async function syncPhotoOrder() {
   }
   const main = ordered.find(ph => (ph.slot ?? ph.position) === 0);
   if (main) {
-    const { error } = await sb.from("profiles").update({ avatar_url: main.url }).eq("id", state.user.id);
+    const mainPath = main.storage_path || photoPath(main.url) || main.url;
+    const { error } = await sb.from("profiles").update({ avatar_url: mainPath }).eq("id", state.user.id);
     if (error) throw error;
-    state.profile.avatar_url = main.url;
+    state.profile.avatar_url = mainPath;
   }
 }
 async function saveCropPhoto(btn) {
@@ -2669,8 +2728,7 @@ async function saveCropPhoto(btn) {
     const { error: upErr } = await sb.storage.from("profile-photos")
       .upload(path, blob, { contentType: "image/jpeg", upsert: false });
     if (upErr) throw upErr;
-    const { data } = sb.storage.from("profile-photos").getPublicUrl(path);
-    const row = { user_id: state.user.id, storage_path: path, url: data.publicUrl,
+    const row = { user_id: state.user.id, storage_path: path, url: path,
       position: slot, is_primary: slot === 0, slot };
     stage = "save photo";
     let { data: ins, error } = await sb.from("profile_photos").insert(row)
@@ -2781,7 +2839,7 @@ function openSheet(html) {
   $("#sheet-root").innerHTML = `<div class="sheet-back" data-act="sheet-back">
     <div class="sheet${html.includes("sheet-foot") ? " has-foot" : ""}" role="dialog" aria-modal="true"><div class="sheet-scroll">${html}</div></div></div>`;
   translateUi($("#sheet-root"));
-  applyAmbient($("#sheet-root"));
+  hydratePhotos($("#sheet-root"));
 }
 function closeSheet() {
   $("#sheet-root").innerHTML = "";
@@ -2797,8 +2855,8 @@ function profileSheet(p, actions="", photoIdx=0) {
   const ints = interestsOf(p);
   state.sheetPerson = p; state.sheetActions = actions; state.sheetPhotoIdx = idx;
   openSheet(`
-    <button class="profile-hero" data-act="profile-photo" aria-label="Change picture"${url ? ` data-ambient="${esc(url)}"` : ""}>
-      ${url ? `<span class="ambient-halo" aria-hidden="true"></span>` : ""}${esc(initials(p.first_name))}${url ? `<img src="${esc(url)}" alt="">` : ""}
+    <button class="profile-hero" data-act="profile-photo" aria-label="Change picture"${url ? ` data-ambient="${esc(photoSrc(url))}"` : ""}>
+      ${url ? `<span class="ambient-halo" aria-hidden="true"></span>` : ""}${esc(initials(p.first_name))}${photoImg(url)}
       ${photos.length > 1 ? `<span class="dots profile-dots">${photos.map((_,i)=>`<i class="${i===idx?"on":""}"></i>`).join("")}</span>` : ""}
     </button>
     <h3>${esc(p.first_name)}, ${esc(p.age)} ${p.verified?'<span class="verified">✓</span>':""}</h3>
@@ -3364,7 +3422,7 @@ function render() {
   app.innerHTML = (views[state.view] || viewWelcome)() + settingsPanelHtml();
   document.body.classList.toggle("sheet-open", state.settingsPanel || !!$("#sheet-root").innerHTML);
   translateUi(app);
-  applyAmbient(app);
+  hydratePhotos(app);
   if (state.bookEnter) {
     const page = app.querySelector("main");
     if (page && !bookReducedMotion()) page.classList.add(state.bookEnter > 0 ? "book-enter-next" : "book-enter-prev");

@@ -1,4 +1,6 @@
 # Changelog
+## ?v=26 — 2026-12-24
+Stage 10 private profile photos frontend: signed URLs (batch createSignedUrls, 1h cache) for Swipe/Likes/profile/chat/group/settings/edit/ambient, old public URLs parsed to paths, uploads store storage path in avatar_url/profile_photos.url, public fallback before SQL016. supabase-016-private-photos.sql prepared NOT run: bucket public=false, select authenticated own or not-snoozed+not-blocked or matched or shared joined group (block wins, matched/group survive snooze), insert/update/delete own folder, stored URLs normalized to paths. RUN ORDER: frontend v26 first, confirm photos, then SQL016. Regression 155/155.
 ## Docs — 2026-12-24
 VERIFICATION_REVIEW.md added: founder manual-review guide for live-photo verification (pending queue query, private verification-live photo in dashboard Storage, compare with main_photo_url/current avatar, pose check, approve/reject via decide_verification in SQL Editor, delete live photo + mark_verification_photo_deleted, verify result, privacy/security rules — no service_role key anywhere). Docs only, app stays ?v=25.
 ## ?v=25 — 2026-12-24
