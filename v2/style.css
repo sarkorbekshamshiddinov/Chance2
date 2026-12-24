@@ -895,3 +895,53 @@ html[data-theme="cocoa"] .photo-slot span,html[data-theme="black"] .photo-slot s
   .hint-spot{transition:none}
   .hint-ghost{display:none}
 }
+
+/* Stage 8 ambient blend: small soft halo BEHIND the picture, sampled from
+   its edge colours (--amb-* set by applyAmbient). Picture never tinted or
+   filtered; halo fades into the theme background, no hard edge. Peach
+   fallback vars until sampling succeeds (or if CORS blocks it). */
+[data-ambient]{--amb-tl:var(--peach);--amb-tr:var(--peach-soft);
+  --amb-bl:var(--terra);--amb-br:var(--peach)}
+.ambient-halo{position:absolute;inset:-16px;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(62% 46% at 10% 6%,var(--amb-tl) 0,transparent 72%),
+    radial-gradient(62% 46% at 90% 6%,var(--amb-tr) 0,transparent 72%),
+    radial-gradient(62% 46% at 10% 94%,var(--amb-bl) 0,transparent 72%),
+    radial-gradient(62% 46% at 90% 94%,var(--amb-br) 0,transparent 72%);
+  filter:blur(20px);opacity:.42;transition:opacity .5s ease}
+html[data-theme="cocoa"] .ambient-halo{opacity:.5}
+html[data-theme="black"] .ambient-halo{opacity:.56}
+.swipe-wrap.ambient-wrap{overflow:visible;background:transparent}
+.swipe-photo .ambient-halo{inset:-30px;filter:blur(34px)}
+.swipe-photo img{position:absolute;inset:0;z-index:1}
+.swipe-initials{z-index:1}
+.like-card{position:relative;overflow:visible}
+.like-photo{overflow:visible;border-radius:var(--radius-lg) var(--radius-lg) 0 0}
+.like-photo .ambient-halo{inset:-10px -8px;filter:blur(16px)}
+.like-photo img{border-radius:var(--radius-lg) var(--radius-lg) 0 0;z-index:1}
+.like-photo .dots{z-index:2}
+.like-body{position:relative;z-index:1;background:var(--card);
+  border-radius:0 0 var(--radius-lg) var(--radius-lg)}
+.profile-hero{overflow:visible}
+.profile-hero .ambient-halo{inset:-12px;filter:blur(22px)}
+.profile-hero img{border-radius:var(--radius);z-index:1}
+.profile-hero .dots{z-index:2}
+@media(prefers-reduced-motion:reduce){.ambient-halo{transition:none}}
+
+/* Stage 8 book swipe: pages follow the finger and recede (scale/blur/fade,
+   slight rotateY like a turning page); the new page sharpens in over it.
+   touch-action pan-y keeps vertical scroll native, horizontal goes to JS. */
+#app{perspective:1200px}
+#app main{touch-action:pan-y;will-change:transform}
+#app main input,#app main textarea,#app main select,#app main .date-panel{touch-action:auto}
+.swipe-photo,.like-photo,.profile-hero{user-select:none;-webkit-user-select:none}
+.swipe-photo img,.like-photo img,.profile-hero img{-webkit-user-drag:none;user-select:none}
+@keyframes book-enter-next{from{opacity:.5;transform:translateX(42px) scale(.982) rotateY(5deg);filter:blur(3px)}
+  to{opacity:1;transform:none;filter:blur(0)}}
+@keyframes book-enter-prev{from{opacity:.5;transform:translateX(-42px) scale(.982) rotateY(-5deg);filter:blur(3px)}
+  to{opacity:1;transform:none;filter:blur(0)}}
+.book-enter-next{animation:book-enter-next .3s cubic-bezier(.22,.8,.28,1) both;transform-origin:right center}
+.book-enter-prev{animation:book-enter-prev .3s cubic-bezier(.22,.8,.28,1) both;transform-origin:left center}
+@media(prefers-reduced-motion:reduce){
+  .book-enter-next,.book-enter-prev{animation:none}
+}

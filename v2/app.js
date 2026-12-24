@@ -979,9 +979,9 @@ function viewSwipe() {
     </div></main>`;
   const photos = photosOf(p);
   const url = photos[Math.min(state.photoIdx, photos.length - 1)];
-  return `<main class="swipe-wrap">
-    <div class="swipe-photo" id="swipe-photo" tabindex="0" role="button" aria-label="Change picture">
-      ${url ? `<img src="${esc(url)}" alt="" data-initial="${esc(initials(p.first_name))}">`
+  return `<main class="swipe-wrap${url ? " ambient-wrap" : ""}">
+    <div class="swipe-photo" id="swipe-photo" tabindex="0" role="button" aria-label="Change picture"${url ? ` data-ambient="${esc(url)}"` : ""}>
+      ${url ? `<span class="ambient-halo" aria-hidden="true"></span><img src="${esc(url)}" alt="" data-initial="${esc(initials(p.first_name))}">`
             : `<div class="swipe-initials">${esc(initials(p.first_name))}</div>`}
     </div>
     <div class="swipe-shade"></div>${top}
@@ -1649,8 +1649,8 @@ function viewMatches() {
       const idx = Math.min(state.likePhotoIdx[p.id] || 0, Math.max(photos.length - 1, 0));
       const url = photos[idx];
       return `<div class="like-card">
-        <button class="like-photo" data-act="like-photo" data-id="${esc(p.id)}" aria-label="Change picture">
-          ${esc(initials(p.first_name))}${url ? `<img src="${esc(url)}" alt="">` : ""}
+        <button class="like-photo" data-act="like-photo" data-id="${esc(p.id)}" aria-label="Change picture"${url ? ` data-ambient="${esc(url)}"` : ""}>
+          ${url ? `<span class="ambient-halo" aria-hidden="true"></span>` : ""}${esc(initials(p.first_name))}${url ? `<img src="${esc(url)}" alt="">` : ""}
           ${photos.length > 1 ? `<span class="dots like-dots">${photos.map((_,j)=>`<i class="${j===idx?"on":""}"></i>`).join("")}</span>` : ""}</button>
         <div class="like-body">
           <button class="like-name" data-act="like-profile" data-id="${esc(p.id)}"><b>${esc(p.first_name)}, ${esc(p.age)} ${p.verified?'<span class="verified">✓</span>':""}</b><span aria-hidden="true">›</span></button>
@@ -2661,6 +2661,7 @@ function openSheet(html) {
   $("#sheet-root").innerHTML = `<div class="sheet-back" data-act="sheet-back">
     <div class="sheet${html.includes("sheet-foot") ? " has-foot" : ""}" role="dialog" aria-modal="true"><div class="sheet-scroll">${html}</div></div></div>`;
   translateUi($("#sheet-root"));
+  applyAmbient($("#sheet-root"));
 }
 function closeSheet() {
   $("#sheet-root").innerHTML = "";
@@ -2676,8 +2677,8 @@ function profileSheet(p, actions="", photoIdx=0) {
   const ints = interestsOf(p);
   state.sheetPerson = p; state.sheetActions = actions; state.sheetPhotoIdx = idx;
   openSheet(`
-    <button class="profile-hero" data-act="profile-photo" aria-label="Change picture">
-      ${esc(initials(p.first_name))}${url ? `<img src="${esc(url)}" alt="">` : ""}
+    <button class="profile-hero" data-act="profile-photo" aria-label="Change picture"${url ? ` data-ambient="${esc(url)}"` : ""}>
+      ${url ? `<span class="ambient-halo" aria-hidden="true"></span>` : ""}${esc(initials(p.first_name))}${url ? `<img src="${esc(url)}" alt="">` : ""}
       ${photos.length > 1 ? `<span class="dots profile-dots">${photos.map((_,i)=>`<i class="${i===idx?"on":""}"></i>`).join("")}</span>` : ""}
     </button>
     <h3>${esc(p.first_name)}, ${esc(p.age)} ${p.verified?'<span class="verified">✓</span>':""}</h3>
@@ -3035,6 +3036,191 @@ function replayHints() {
   toast("Hints will show again.");
 }
 
+
+/* ---------------- Stage 8: ambient blend + book swipe ----------------
+   Ambient: sample the picture's edge colours on a tiny canvas and paint a
+   small soft halo BEHIND the picture (Swipe / Likes / profile gallery).
+   The picture itself is never tinted or filtered; the halo fades into the
+   theme background with no hard edge. CORS-safe: crossOrigin anonymous,
+   any failure (tainted canvas, load error) keeps the peach fallback.
+   Results cached per URL so re-renders and picture changes are cheap. */
+const ambientCache = new Map(); // url -> [tl,tr,bl,br] | null (failed)
+function ambientEdgeColors(img) {
+  const W = 24, H = 24;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, W, H);
+  const data = ctx.getImageData(0, 0, W, H).data; // throws if tainted
+  const avg = (x0, x1, y0, y1) => {
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = (y * W + x) * 4;
+      if (data[i + 3] < 24) continue;
+      r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+    }
+    if (!n) return null;
+    return `rgb(${Math.round(r / n)},${Math.round(g / n)},${Math.round(b / n)})`;
+  };
+  // Edge bands only: left/right columns + top/bottom rows per corner.
+  const tl = avg(0, 5, 0, 6), tr = avg(W - 5, W, 0, 6);
+  const bl = avg(0, 5, H - 6, H), br = avg(W - 5, W, H - 6, H);
+  canvas.width = 0;
+  return (tl && tr && bl && br) ? [tl, tr, bl, br] : null;
+}
+function sampleAmbient(url) {
+  if (ambientCache.has(url)) return Promise.resolve(ambientCache.get(url));
+  const promise = new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.decoding = "async";
+    img.onload = () => {
+      let colors = null;
+      try { colors = ambientEdgeColors(img); } catch { colors = null; }
+      resolve(colors);
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  }).then(colors => {
+    if (ambientCache.size > 80) ambientCache.delete(ambientCache.keys().next().value);
+    ambientCache.set(url, colors);
+    return colors;
+  });
+  ambientCache.set(url, promise);
+  return promise;
+}
+function applyAmbient(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-ambient]").forEach(el => {
+    const url = el.dataset.ambient;
+    if (!url) return;
+    const paint = colors => {
+      if (!colors || !el.isConnected || el.dataset.ambient !== url) return;
+      el.style.setProperty("--amb-tl", colors[0]);
+      el.style.setProperty("--amb-tr", colors[1]);
+      el.style.setProperty("--amb-bl", colors[2]);
+      el.style.setProperty("--amb-br", colors[3]);
+      el.classList.add("ambient-on");
+    };
+    const cached = ambientCache.get(url);
+    if (Array.isArray(cached)) paint(cached);
+    else if (cached === null) return; // known failure: peach fallback stays
+    else sampleAmbient(url).then(paint).catch(() => {});
+  });
+}
+
+/* Book swipe: horizontal swipe anywhere moves between the six pages
+   Swipe -> Explore -> My groups -> Places -> Chats -> Likes (and back).
+   Current page follows the finger (translate + slight scale/blur/fade,
+   like a page receding), the new page sharpens in over it. Vertical
+   scroll is untouched; inputs, sliders, search, chat, sheets and the
+   horizontal date panel keep their own gestures. Tap picture centre
+   rule is preserved: a drag past the threshold suppresses the click. */
+const BOOK_PAGES = [
+  { tab: "home" },
+  { tab: "groups", groupsTab: "explore" },
+  { tab: "groups", groupsTab: "mine" },
+  { tab: "groups", groupsTab: "places" },
+  { tab: "matches", matchesTab: "chats" },
+  { tab: "matches", matchesTab: "likes" },
+];
+function bookPageIndex() {
+  if (state.tab === "home") return 0;
+  if (state.tab === "groups")
+    return state.groupsTab === "places" ? 3 : state.groupsTab === "mine" ? 2 : 1;
+  return state.matchesTab === "likes" ? 5 : 4;
+}
+const bookReducedMotion = () =>
+  window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function goToBookPage(index, dir) {
+  const page = BOOK_PAGES[index];
+  if (!page) return;
+  state.view = "app"; state.tab = page.tab;
+  if (page.groupsTab) state.groupsTab = page.groupsTab;
+  if (page.matchesTab) state.matchesTab = page.matchesTab;
+  state.bookEnter = dir;
+  render();
+  if (page.tab === "home") loadDeck();
+  else if (page.tab === "groups") { if (page.groupsTab !== "places") loadGroups(); }
+  else { loadMatches(); loadLikes(); }
+}
+const BOOK_EXCLUDE = "input,textarea,select,[contenteditable],.date-panel,.sheet-back," +
+  ".settings-panel-back,.crop-wrap,.chat-msgs,.composer,.bottombar,.subtabs,[data-no-book]";
+let bookDrag = null;
+function bookPageEl() { return document.querySelector("#app main"); }
+function bookResetPage(animate) {
+  const page = bookPageEl();
+  if (page) {
+    page.style.transition = animate ? "transform .24s cubic-bezier(.22,.8,.28,1),opacity .24s ease,filter .24s ease" : "";
+    page.style.transform = ""; page.style.opacity = ""; page.style.filter = "";
+    if (animate) setTimeout(() => { if (page.isConnected) page.style.transition = ""; }, 260);
+  }
+  const bar = document.querySelector(".bottombar");
+  if (bar) bar.style.setProperty("--active-index",
+    ["home", "groups", "matches"].indexOf(state.tab));
+}
+document.addEventListener("pointerdown", e => {
+  if (state.view !== "app" || state.settingsPanel) return;
+  if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+  if ($("#sheet-root").innerHTML) return;
+  if (e.target.closest(BOOK_EXCLUDE)) return;
+  if (e.clientX > window.innerWidth - 16) return; // scrollbar
+  bookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY,
+    t: performance.now(), dx: 0, dy: 0, locked: false, index: bookPageIndex() };
+}, { passive: true });
+document.addEventListener("pointermove", e => {
+  if (!bookDrag || e.pointerId !== bookDrag.id) return;
+  bookDrag.dx = e.clientX - bookDrag.x;
+  bookDrag.dy = e.clientY - bookDrag.y;
+  const { dx, dy } = bookDrag;
+  if (!bookDrag.locked) {
+    if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { bookDrag = null; return; } // vertical scroll wins
+    if (Math.abs(dx) < 14 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    bookDrag.locked = true;
+  }
+  if (e.cancelable) e.preventDefault();
+  if (bookReducedMotion()) return; // instant: commit on release, no follow/blur
+  const dir = dx < 0 ? 1 : -1;
+  const target = bookDrag.index + dir;
+  const atEdge = target < 0 || target >= BOOK_PAGES.length;
+  const shown = atEdge ? dx * 0.28 : dx * 0.92; // edge resistance
+  const page = bookPageEl();
+  if (page) {
+    const progress = Math.min(Math.abs(dx) / window.innerWidth, 1);
+    page.style.transition = "none";
+    page.style.transformOrigin = dir > 0 ? "left center" : "right center";
+    page.style.transform =
+      `translateX(${shown}px) scale(${1 - progress * 0.045}) rotateY(${dir * progress * -7}deg)`;
+    page.style.opacity = String(1 - progress * 0.22);
+    page.style.filter = `blur(${Math.min(Math.abs(dx) / 90, 3)}px)`;
+  }
+  // Bottom bar indicator follows toward the target tab; top subtabs and
+  // bottom bar fully sync on commit via render().
+  const bar = document.querySelector(".bottombar");
+  if (bar && !atEdge) {
+    const from = ["home", "groups", "matches"].indexOf(state.tab);
+    const to = ["home", "groups", "matches"].indexOf(BOOK_PAGES[target].tab);
+    const progress = Math.min(Math.abs(dx) / 170, 1);
+    bar.style.setProperty("--active-index", from + (to - from) * progress);
+  }
+}, { passive: false });
+function bookDragEnd(e, cancelled) {
+  if (!bookDrag || e.pointerId !== bookDrag.id) return;
+  const drag = bookDrag; bookDrag = null;
+  if (!drag.locked) return;
+  const dt = Math.max(performance.now() - drag.t, 1);
+  const velocity = Math.abs(drag.dx) / dt;
+  const dir = drag.dx < 0 ? 1 : -1;
+  const target = drag.index + dir;
+  const commit = !cancelled && target >= 0 && target < BOOK_PAGES.length &&
+    (Math.abs(drag.dx) >= 64 || (Math.abs(drag.dx) >= 32 && velocity > 0.45));
+  state.bookSuppressUntil = Date.now() + 400; // drag must not become a tap
+  if (commit) goToBookPage(target, dir);
+  else bookResetPage(!bookReducedMotion());
+}
+document.addEventListener("pointerup", e => bookDragEnd(e, false), { passive: true });
+document.addEventListener("pointercancel", e => bookDragEnd(e, true), { passive: true });
+
 /* ---------------- render + events ---------------- */
 function render() {
   document.body.classList.toggle("chat-open", state.view === "chat" || state.view === "group-chat");
@@ -3058,6 +3244,12 @@ function render() {
   app.innerHTML = (views[state.view] || viewWelcome)() + settingsPanelHtml();
   document.body.classList.toggle("sheet-open", state.settingsPanel || !!$("#sheet-root").innerHTML);
   translateUi(app);
+  applyAmbient(app);
+  if (state.bookEnter) {
+    const page = app.querySelector("main");
+    if (page && !bookReducedMotion()) page.classList.add(state.bookEnter > 0 ? "book-enter-next" : "book-enter-prev");
+    state.bookEnter = 0;
+  }
   bindCrop();
   if (state.view === "register") {
     app.querySelectorAll("input").forEach(input =>
@@ -3129,6 +3321,10 @@ new MutationObserver(muts => {
   });
 }).observe(document.body, { childList: true, characterData: true, subtree: true });
 document.addEventListener("click", async e => {
+  if (Date.now() < (state.bookSuppressUntil || 0)) {
+    state.bookSuppressUntil = 0;
+    e.preventDefault(); e.stopPropagation(); return;
+  }
   if (Date.now() < state.suppressClickUntil && e.target.closest(".bubble[data-msg-id]")) {
     state.suppressClickUntil = 0;
     e.preventDefault(); return;
@@ -3332,7 +3528,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v21" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v23" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
