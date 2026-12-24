@@ -434,7 +434,7 @@ function viewRegister() {
       <label class="field">City<input id="r-city" maxlength="80" value="${esc(r.location)}" placeholder="Warsaw"></label>
       <div class="group-label">Your photo</div>
       ${cropHtml(r.photoUrl)}
-      <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="file-hidden" aria-label="Choose photo">`;
+      <input id="r-photo" type="file" accept="image/*,.heic,.heif,.avif,.gif,.bmp,.tif,.tiff,.jfif,.jxl,.svg" class="file-hidden" aria-label="Choose photo">`;
   } else if (r.chapter === 2) {
     body = `<div class="group-label">What are you looking for?</div>
       ${chipRow("intention", INTENTIONS, r.intention)}
@@ -508,7 +508,7 @@ function cropHtml(existingUrl) {
         <div class="crop-actions"><button class="btn ghost small" data-act="crop-zoom-in">Zoom in</button>
         <button class="btn ghost small" data-act="photo-choose">Choose another</button>
         <button class="btn ghost small" data-act="crop-use-anyway">Use anyway</button></div></div>` : ""}
-      <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="file-hidden" aria-label="Choose photo">
+      <input id="r-photo" type="file" accept="image/*,.heic,.heif,.avif,.gif,.bmp,.tif,.tiff,.jfif,.jxl,.svg" class="file-hidden" aria-label="Choose photo">
       ${c.target ? `<div class="crop-actions"><button class="btn ghost" data-act="crop-cancel">Cancel</button>
         <button class="btn primary" data-act="crop-save">Save photo</button></div>` : ""}`;
   }
@@ -535,29 +535,114 @@ function clampCrop() {
   c.y = Math.max(-maxY, Math.min(maxY, c.y));
   img.style.transform = `translate(-50%,-50%) translate(${c.x}px,${c.y}px)`;
 }
+
+/* Any-picture upload: accept every image the browser can decode
+   (JPEG/PNG/WebP/HEIC/HEIF/AVIF/GIF/BMP/TIFF/JFIF/SVG...), normalize to
+   JPEG in-browser. EXIF orientation applied, EXIF/location stripped.
+   HEIC that the browser cannot decode falls back to heic2any, lazy-loaded
+   pinned, only for HEIC/HEIF files. */
+const PHOTO_MAX_BYTES = 25*1024*1024;
+const HEIC2ANY_URL = "https://cdnjs.cloudflare.com/ajax/libs/heic2any/0.0.4/heic2any.min.js";
+let heic2anyPromise = null;
+function photoExt(file) {
+  const m = /\.([a-z0-9]+)$/i.exec(file?.name || "");
+  return m ? m[1].toLowerCase() : "";
+}
+function isHeicPhoto(file) {
+  return /heic|heif/.test((file?.type || "").toLowerCase())
+    || ["heic","heif","heics","heifs","hif"].includes(photoExt(file));
+}
+function isImagePhoto(file) {
+  const type = (file?.type || "").toLowerCase();
+  if (type.startsWith("image/")) return true;
+  // iOS sometimes sends empty/octet-stream type with a real image name.
+  return ["jpg","jpeg","png","webp","heic","heif","heics","heifs","hif","avif",
+    "gif","bmp","tif","tiff","jfif","jxl","svg","ico"].includes(photoExt(file));
+}
+function loadHeic2any() {
+  if (window.heic2any) return Promise.resolve(window.heic2any);
+  if (!heic2anyPromise) heic2anyPromise = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = HEIC2ANY_URL; s.crossOrigin = "anonymous"; s.async = true;
+    const timer = setTimeout(() => { s.remove(); reject(new Error("HEIC converter load timed out")); }, 30000);
+    s.onload = () => { clearTimeout(timer);
+      window.heic2any ? resolve(window.heic2any) : reject(new Error("HEIC converter did not start")); };
+    s.onerror = () => { clearTimeout(timer); s.remove();
+      heic2anyPromise = null; reject(new Error("HEIC converter could not load (network)")); };
+    document.head.appendChild(s);
+  });
+  return heic2anyPromise;
+}
+async function decodeToCanvas(source) {
+  // createImageBitmap with EXIF orientation first; plain Image fallback.
+  let bmp = null;
+  if (window.createImageBitmap) {
+    try { bmp = await createImageBitmap(source, { imageOrientation: "from-image" }); }
+    catch { try { bmp = await createImageBitmap(source); } catch {} }
+  }
+  let drawable = bmp, w = bmp?.width, h = bmp?.height, url = "";
+  if (!bmp) {
+    url = URL.createObjectURL(source);
+    const img = await new Promise((res, rej) => {
+      const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url;
+    }).catch(e => { URL.revokeObjectURL(url); throw e; });
+    drawable = img; w = img.naturalWidth; h = img.naturalHeight;
+  }
+  if (!w || !h) { if (url) URL.revokeObjectURL(url); throw new Error("empty image"); }
+  const scale = Math.min(1, 2400 / Math.max(w, h));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(drawable, 0, 0, canvas.width, canvas.height);
+  if (bmp?.close) bmp.close();
+  if (url) URL.revokeObjectURL(url);
+  return canvas;
+}
+async function normalizePhotoFile(file) {
+  // Returns { blob, url, img } — a JPEG the cropper can always open.
+  let canvas;
+  try {
+    canvas = await decodeToCanvas(file);
+  } catch (nativeErr) {
+    if (!isHeicPhoto(file)) throw nativeErr;
+    const heic2any = await loadHeic2any();
+    let converted = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.92 });
+    if (Array.isArray(converted)) converted = converted[0];
+    if (!converted) throw new Error("HEIC conversion returned no image");
+    canvas = await decodeToCanvas(converted);
+  }
+  const blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.92));
+  if (!blob) throw new Error("photo conversion failed");
+  const url = URL.createObjectURL(blob);
+  const img = await new Promise((res, rej) => {
+    const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url;
+  }).catch(e => { URL.revokeObjectURL(url); throw e; });
+  return { blob, url, img };
+}
 function bindCrop() {
   const file = $("#r-photo"), zoom = $("#crop-zoom"), wrap = $("#crop-wrap");
   if (file) file.onchange = async () => {
     const f = file.files[0]; if (!f) return;
-    if (f.type && !["image/jpeg","image/png","image/webp","image/heic","image/heif"].includes(f.type))
-      return toast("Choose a JPG, PNG or WebP photo.");
-    if (f.size > 8*1024*1024) return toast("Photo must be 8 MB or smaller.");
+    file.value = "";
+    if (!isImagePhoto(f)) return toast("Choose a photo.");
+    if (f.size > PHOTO_MAX_BYTES) return toast("Photo must be 25 MB or smaller.");
     captureFormFields();
-    const url = URL.createObjectURL(f);
+    if (isHeicPhoto(f)) toast("Opening your photo…");
     try {
-      const img = await new Promise((res, rej) => {
-        const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url;
-      });
+      const { blob, url, img } = await normalizePhotoFile(f);
       if (state.crop?.url && state.crop.url.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
-      if (state.reg && state.view === "register") state.reg.photoFile = f;
+      if (state.reg && state.view === "register") state.reg.photoFile = blob;
       const target = state.crop?.target || (state.view === "edit" ? { slot: editState.photoSlot ?? 0, replaceId: null } : null);
-      state.crop = { file: f, url, zoom: 1, x: 0, y: 0, target,
+      state.crop = { file: blob, url, zoom: 1, x: 0, y: 0, target,
         natW: img.naturalWidth, natH: img.naturalHeight,
-        warnings: await photoWarnings(img, f, target), warningsOk: false };
+        warnings: await photoWarnings(img, blob, target), warningsOk: false };
       render();
-    } catch {
-      URL.revokeObjectURL(url);
-      toast("That photo could not be opened. Choose another.");
+    } catch (e) {
+      const kind = (f.type || photoExt(f) || "unknown").replace(/^image\//, "").toUpperCase();
+      console.error("[Chance photo]", { stage: "open", type: f.type, name: f.name, message: e?.message || e?.code });
+      toast(`That ${kind} photo could not be opened here. Choose another.`);
     }
   };
   if (zoom) zoom.oninput = () => {
@@ -2132,7 +2217,7 @@ function photosGridHtml() {
         : `<button type="button" class="photo-slot" data-act="photo-add" data-slot="${slot}" aria-label="Add ${label} photo">
             <b>＋</b><span>${label}</span></button>`;
     }).join("")}</div>
-    <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="file-hidden" aria-label="Choose photo">`;
+    <input id="r-photo" type="file" accept="image/*,.heic,.heif,.avif,.gif,.bmp,.tif,.tiff,.jfif,.jxl,.svg" class="file-hidden" aria-label="Choose photo">`;
 }
 function viewEdit() {
   const p = state.profile;
