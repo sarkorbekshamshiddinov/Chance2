@@ -171,7 +171,7 @@ window.addEventListener("orientationchange", () => setTimeout(setViewportHeight,
 window.visualViewport?.addEventListener("resize", setViewportHeight);
 window.visualViewport?.addEventListener("scroll", setViewportHeight);
 function resetUserState() {
-  cleanupVoice(); stopVoicePlayer(); signedVoiceUrls.clear();
+  removeHint(); cleanupVoice(); stopVoicePlayer(); signedVoiceUrls.clear();
   if (state.channel && sb) sb.removeChannel(state.channel);
   if (state.groupChannel && sb) sb.removeChannel(state.groupChannel);
   Object.assign(state, {
@@ -2311,6 +2311,9 @@ function viewSettings() {
         : `<p class="note" style="text-align:left">Nobody blocked.</p>`}
     </div>
     <div class="card" style="margin-top:16px">
+      <button class="menu-row" data-act="hints-replay">Replay hints <span class="chev">›</span></button>
+    </div>
+    <div class="card" style="margin-top:16px">
       <button class="menu-row" data-act="logout">Log out <span class="chev">›</span></button>
     </div>
     <div class="card account-danger" style="margin-top:16px">
@@ -2842,6 +2845,199 @@ function placeFiltersSheet() {
 }
 function matchPlacePicker() { openPlacePicker("chat-place-send"); }
 
+/* ---------------- First-time hints (Stage 7) ----------------
+   Simplified exactly as visualization: light dim, no blur, one small
+   soft spotlight, minimum words, Got it dismisses forever per section
+   (device + account local). Short demos only: Swipe picture tap,
+   Places search, chat + Date place. Overlay never blocks: dim and
+   spotlight are pointer-events:none, only the Got it button takes a
+   tap. First touch anywhere else stops the demo and fades the dim;
+   the small card stays until Got it. Reduced motion: static. */
+const HINTS = {
+  swipe:    { text: "Tap picture sides. Tap name for profile.", target: "#swipe-photo", demo: "swipe" },
+  explore:  { text: "Tap a group to join.", target: ".groups-grid .group-card, [data-act=\"group-new\"]" },
+  mine:     { text: "Your groups live here.", target: ".request-card, .groups-grid .group-card, .groups-intro" },
+  places:   { text: "Search finds all places.", target: "#place-search", demo: "places" },
+  chats:    { text: "Your matches chat here.", target: ".chat-row, .subtabs" },
+  likes:    { text: "People who liked you.", target: ".like-card, .subtabs" },
+  chat:     { text: "＋ sends a date place.", target: "[data-act=\"chat-plus\"], [data-act=\"group-plus\"]", demo: "chat" },
+  settings: { text: "Edit Profile is here.", target: "[data-act=\"open-edit\"]" },
+  edit:     { text: "Complete your profile here.", target: ".edit-chapters" },
+};
+let activeHint = null, hintTimers = [], hintShowTimer = null, hintDemoStopped = false;
+const hintReducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+function hintStorageKey() { return state.user ? "chanceV2Hints:" + state.user.id : null; }
+function hintSeen() {
+  const key = hintStorageKey(); if (!key) return new Set();
+  try { const v = JSON.parse(localStorage.getItem(key) || "[]");
+    return new Set(Array.isArray(v) ? v.filter(x => HINTS[x]) : []); } catch { return new Set(); }
+}
+function currentHintSection() {
+  if (!state.user || !state.profile || state.crop) return null;
+  if (state.settingsPanel) return "settings";
+  if (state.view === "edit") return state.editChapter ? null : "edit";
+  if (state.view === "chat" || state.view === "group-chat") return voiceRec ? null : "chat";
+  if (state.view !== "app") return null;
+  if (state.tab === "home")
+    return state.deck[state.deckIdx] && !state.deckLoading && !state.deckError ? "swipe" : null;
+  if (state.tab === "groups")
+    return state.groupsTab === "places" ? "places" : state.groupsTab === "mine" ? "mine" : "explore";
+  if (state.tab === "matches") return state.matchesTab === "likes" ? "likes" : "chats";
+  return null;
+}
+function hintTarget(section) { return document.querySelector(HINTS[section].target); }
+function scheduleHint() {
+  clearTimeout(hintShowTimer);
+  const sheetOpen = !!$("#sheet-root")?.innerHTML;
+  if (sheetOpen) { $("#hint-root")?.classList.add("hint-hidden"); return; }
+  const section = currentHintSection();
+  if (activeHint && section === activeHint) { positionHint(); return; }
+  if (activeHint) removeHint();
+  if (!section || hintSeen().has(section)) return;
+  hintShowTimer = setTimeout(showHint, 420);
+}
+function showHint() {
+  const section = currentHintSection();
+  if (!section || hintSeen().has(section) || $("#sheet-root")?.innerHTML) return;
+  const ae = document.activeElement;
+  if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return; // keyboard up: later
+  const target = hintTarget(section);
+  if (!target) return;
+  activeHint = section; hintDemoStopped = false;
+  let root = $("#hint-root");
+  if (!root) { root = document.createElement("div"); root.id = "hint-root"; document.body.appendChild(root); }
+  root.className = "";
+  root.innerHTML = `<div class="hint-spot" aria-hidden="true"></div>
+    <div class="hint-ghost" aria-hidden="true" hidden></div>
+    <div class="hint-chip" aria-hidden="true" hidden>Date place</div>
+    <div class="hint-card" role="note">
+      <span class="hint-text">${esc(HINTS[section].text)}</span>
+      <button class="btn primary small hint-got" data-act="hint-got-it">Got it</button>
+    </div>`;
+  translateUi(root);
+  positionHint();
+  document.addEventListener("pointerdown", hintFirstTouch, true);
+  window.addEventListener("resize", positionHint);
+  window.addEventListener("scroll", positionHint, true);
+  if (!hintReducedMotion()) startHintDemo(section, target);
+}
+function hintSpotRect(section, target) {
+  const r = target.getBoundingClientRect();
+  if (section === "swipe") { // small soft circle on the picture, not the whole screen
+    const d = Math.min(110, r.width * 0.34);
+    return { left: r.left + r.width * 0.62 - d / 2, top: r.top + r.height * 0.36 - d / 2,
+             width: d, height: d, radius: "50%" };
+  }
+  const pad = 6, maxH = 230;
+  return { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2,
+           height: Math.min(r.height + pad * 2, maxH), radius: "24px" };
+}
+function positionHint() {
+  if (!activeHint) return;
+  const root = $("#hint-root"), target = hintTarget(activeHint);
+  if (!root || !target) return;
+  root.classList.remove("hint-hidden");
+  const spot = root.querySelector(".hint-spot"), card = root.querySelector(".hint-card");
+  const s = hintSpotRect(activeHint, target);
+  Object.assign(spot.style, { left: s.left + "px", top: s.top + "px",
+    width: s.width + "px", height: s.height + "px", borderRadius: s.radius });
+  const vw = window.innerWidth, vh = window.visualViewport?.height || window.innerHeight;
+  const cardW = Math.min(320, vw - 32);
+  card.style.width = cardW + "px";
+  const cardH = card.offsetHeight || 76;
+  let left = Math.min(Math.max(16, s.left + s.width / 2 - cardW / 2), vw - cardW - 16);
+  let top = s.top + s.height + 14;
+  if (top + cardH > vh - 16) top = s.top - cardH - 14;
+  top = Math.min(Math.max(16, top), Math.max(16, vh - cardH - 16));
+  card.style.left = left + "px"; card.style.top = top + "px";
+}
+function hintLater(fn, ms) { hintTimers.push(setTimeout(fn, ms)); }
+function startHintDemo(section, target) {
+  const root = $("#hint-root"); if (!root) return;
+  const ghost = root.querySelector(".hint-ghost"), chip = root.querySelector(".hint-chip");
+  const r = target.getBoundingClientRect();
+  if (section === "swipe") {
+    ghost.hidden = false;
+    const y = r.top + r.height * 0.36;
+    const tap = (x, delay) => hintLater(() => {
+      ghost.style.left = x + "px"; ghost.style.top = y + "px";
+      ghost.animate?.([{ transform: "translate(-50%,-50%) scale(1.25)", opacity: .35 },
+                       { transform: "translate(-50%,-50%) scale(.8)", opacity: .95 },
+                       { transform: "translate(-50%,-50%) scale(1.25)", opacity: .35 }],
+                      { duration: 620, easing: "ease-in-out" });
+    }, delay);
+    tap(r.left + r.width * 0.78, 250); tap(r.left + r.width * 0.22, 1150);
+    tap(r.left + r.width * 0.78, 2050); tap(r.left + r.width * 0.22, 2950);
+    hintLater(stopHintDemo, 3800);
+  } else if (section === "places") {
+    const input = target;
+    if (input.value) return; // user already searching: no fake typing
+    const word = "coffee";
+    [...word].forEach((_, i) => hintLater(() => { input.value = word.slice(0, i + 1); }, 350 + i * 170));
+    hintLater(() => { if (input.value === word) input.value = ""; }, 350 + word.length * 170 + 1100);
+    hintLater(stopHintDemo, 350 + word.length * 170 + 1250);
+  } else if (section === "chat") {
+    ghost.hidden = false;
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const once = delay => {
+      hintLater(() => { ghost.style.left = x + "px"; ghost.style.top = y + "px";
+        ghost.animate?.([{ transform: "translate(-50%,-50%) scale(1.25)", opacity: .35 },
+                         { transform: "translate(-50%,-50%) scale(.8)", opacity: .95 },
+                         { transform: "translate(-50%,-50%) scale(1.25)", opacity: .35 }],
+                        { duration: 620, easing: "ease-in-out" }); }, delay);
+      hintLater(() => { chip.hidden = false;
+        chip.style.left = Math.max(16, r.left - 6) + "px";
+        chip.style.top = (r.top - 52) + "px"; }, delay + 650);
+      hintLater(() => { chip.hidden = true; }, delay + 1750);
+    };
+    once(250); once(2300);
+    hintLater(stopHintDemo, 4300);
+  }
+}
+function stopHintDemo() {
+  if (!activeHint || hintDemoStopped) return;
+  hintDemoStopped = true;
+  hintTimers.forEach(clearTimeout); hintTimers = [];
+  const root = $("#hint-root"); if (!root) return;
+  root.classList.add("hint-demo-stopped"); // dim fades, small card stays
+  const ghost = root.querySelector(".hint-ghost"), chip = root.querySelector(".hint-chip");
+  if (ghost) ghost.hidden = true;
+  if (chip) chip.hidden = true;
+  if (activeHint === "places") { const input = $("#place-search");
+    if (input && input.value === "coffee" && !state.placeQuery) input.value = ""; }
+}
+function hintFirstTouch(e) {
+  if (e.target.closest?.(".hint-card")) return; // Got it handles itself
+  stopHintDemo();
+}
+function removeHint() {
+  clearTimeout(hintShowTimer);
+  hintTimers.forEach(clearTimeout); hintTimers = [];
+  document.removeEventListener("pointerdown", hintFirstTouch, true);
+  window.removeEventListener("resize", positionHint);
+  window.removeEventListener("scroll", positionHint, true);
+  if (activeHint === "places") { const input = $("#place-search");
+    if (input && input.value === "coffee" && !state.placeQuery) input.value = ""; }
+  activeHint = null; hintDemoStopped = false;
+  $("#hint-root")?.remove();
+}
+function dismissHint() { // Got it: forever for this section, device + account
+  if (activeHint) {
+    const seen = hintSeen(); seen.add(activeHint);
+    const key = hintStorageKey();
+    if (key) try { localStorage.setItem(key, JSON.stringify([...seen])); } catch {}
+  }
+  removeHint();
+}
+function replayHints() {
+  const key = hintStorageKey();
+  if (key) try { localStorage.removeItem(key); } catch {}
+  removeHint();
+  state.settingsPanel = false; state.settingsSection = null;
+  state.view = "app"; state.tab = "home"; render(); loadDeck();
+  toast("Hints will show again.");
+}
+
 /* ---------------- render + events ---------------- */
 function render() {
   document.body.classList.toggle("chat-open", state.view === "chat" || state.view === "group-chat");
@@ -2925,6 +3121,7 @@ function render() {
   };
   bindSearch("group-search", v => { state.groupQuery = v; });
   bindSearch("place-search", v => { state.placeQuery = v; });
+  scheduleHint();
 }
 /* Errors set via textContent after render: translate those nodes only. */
 new MutationObserver(muts => {
@@ -3138,7 +3335,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v19" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v20" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -3171,6 +3368,8 @@ document.addEventListener("click", async e => {
       state.blockedProfiles = (state.blockedProfiles || []).filter(x => x.id !== el.dataset.id);
       render(); loadDeck(); loadLikes(); loadMatches(); toast("Unblocked");
     },
+    "hint-got-it": () => dismissHint(),
+    "hints-replay": () => { replayHints(); },
     "settings-back": () => { state.view = "app"; state.settingsPanel = true; render(); },
     "settings-back2": () => {
       if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);

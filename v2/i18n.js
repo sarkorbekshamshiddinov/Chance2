@@ -576,6 +576,18 @@
     ["Nobody blocked.","Nikt nie jest zablokowany.","Hech kim bloklanmagan.","Никто не заблокирован.","Ніхто не заблокований."],
     ["Unblock","Odblokuj","Blokdan chiqarish","Разблокировать","Розблокувати"],
     ["Unblocked","Odblokowano","Blokdan chiqarildi","Разблокировано","Розблоковано"],
+    ["Tap picture sides. Tap name for profile.","Dotknij boków zdjęcia. Dotknij imienia, aby zobaczyć profil.","Surat yonlarini bosing. Profil uchun ismni bosing.","Нажимайте по краям фото. Нажмите имя, чтобы открыть профиль.","Торкайтеся країв фото. Торкніться імені, щоб відкрити профіль."],
+    ["Tap a group to join.","Dotknij grupy, aby dołączyć.","Qo'shilish uchun guruhni bosing.","Нажмите группу, чтобы присоединиться.","Торкніться групи, щоб приєднатися."],
+    ["Your groups live here.","Twoje grupy są tutaj.","Guruhlaringiz shu yerda.","Ваши группы здесь.","Ваші групи тут."],
+    ["Search finds all places.","Wyszukiwarka znajdzie wszystkie miejsca.","Qidiruv barcha joylarni topadi.","Поиск найдёт все места.","Пошук знайде всі місця."],
+    ["Your matches chat here.","Twoje pary rozmawiają tutaj.","Mos kelganlar shu yerda yozishadi.","Ваши совпадения общаются здесь.","Ваші збіги спілкуються тут."],
+    ["People who liked you.","Osoby, którym się podobasz.","Sizni yoqtirgan odamlar.","Люди, которым вы понравились.","Люди, яким ви сподобалися."],
+    ["＋ sends a date place.","＋ wysyła miejsce na randkę.","＋ uchrashuv joyini yuboradi.","＋ отправляет место для встречи.","＋ надсилає місце для зустрічі."],
+    ["Edit Profile is here.","Edycja profilu jest tutaj.","Profilni tahrirlash shu yerda.","Редактирование профиля здесь.","Редагування профілю тут."],
+    ["Complete your profile here.","Uzupełnij profil tutaj.","Profilingizni shu yerda to'ldiring.","Заполните профиль здесь.","Заповніть профіль тут."],
+    ["Got it","Rozumiem","Tushundim","Понятно","Зрозуміло"],
+    ["Replay hints","Pokaż podpowiedzi ponownie","Maslahatlarni qayta ko'rsatish","Показать подсказки снова","Показати підказки знову"],
+    ["Hints will show again.","Podpowiedzi pokażą się ponownie.","Maslahatlar yana ko'rsatiladi.","Подсказки появятся снова.","Підказки з'являться знову."],
     ["Could not unblock.","Nie udało się odblokować.","Blokdan chiqarib bo'lmadi.","Не удалось разблокировать.","Не вдалося розблокувати."],
   ];
   const DICT = {};
