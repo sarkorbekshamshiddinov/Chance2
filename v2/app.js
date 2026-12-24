@@ -434,7 +434,7 @@ function viewRegister() {
       <label class="field">City<input id="r-city" maxlength="80" value="${esc(r.location)}" placeholder="Warsaw"></label>
       <div class="group-label">Your photo</div>
       ${cropHtml(r.photoUrl)}
-      <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>`;
+      <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="file-hidden" aria-label="Choose photo">`;
   } else if (r.chapter === 2) {
     body = `<div class="group-label">What are you looking for?</div>
       ${chipRow("intention", INTENTIONS, r.intention)}
@@ -508,7 +508,7 @@ function cropHtml(existingUrl) {
         <div class="crop-actions"><button class="btn ghost small" data-act="crop-zoom-in">Zoom in</button>
         <button class="btn ghost small" data-act="photo-choose">Choose another</button>
         <button class="btn ghost small" data-act="crop-use-anyway">Use anyway</button></div></div>` : ""}
-      <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="file-hidden" aria-label="Choose photo">
       ${c.target ? `<div class="crop-actions"><button class="btn ghost" data-act="crop-cancel">Cancel</button>
         <button class="btn primary" data-act="crop-save">Save photo</button></div>` : ""}`;
   }
@@ -539,7 +539,7 @@ function bindCrop() {
   const file = $("#r-photo"), zoom = $("#crop-zoom"), wrap = $("#crop-wrap");
   if (file) file.onchange = async () => {
     const f = file.files[0]; if (!f) return;
-    if (!["image/jpeg","image/png","image/webp"].includes(f.type))
+    if (f.type && !["image/jpeg","image/png","image/webp","image/heic","image/heif"].includes(f.type))
       return toast("Choose a JPG, PNG or WebP photo.");
     if (f.size > 8*1024*1024) return toast("Photo must be 8 MB or smaller.");
     captureFormFields();
@@ -2060,9 +2060,50 @@ async function loadMyPhotos() {
       .select("id,storage_path,url,position,is_primary")
       .eq("user_id", state.user.id).order("position").order("created_at"));
   }
-  state.myPhotos = error ? [] : (data || []).slice(0, 6);
+  state.myPhotos = error ? [] : normalizePhotoSlots(data || []);
   state.myPhotosLoaded = true;
   if (state.view === "edit") render();
+}
+function normalizePhotoSlots(rows) {
+  // Old uploads could leave several rows at slot/position 0 (registration
+  // always inserted position 0). Keep unique valid slots, move duplicates
+  // to the first free slot so every photo is visible and addable slots work.
+  const seenUrl = new Set(), used = new Set(), out = [];
+  const sorted = [...rows].sort((a,b) =>
+    (b.is_primary - a.is_primary) || ((a.slot ?? a.position ?? 9) - (b.slot ?? b.position ?? 9))
+    || String(a.created_at || "").localeCompare(String(b.created_at || "")));
+  for (const ph of sorted) {
+    const key = ph.storage_path || ph.url;
+    if (key && seenUrl.has(key)) continue;
+    seenUrl.add(key);
+    let slot = ph.slot ?? ph.position;
+    if (!Number.isInteger(slot) || slot < 0 || slot > 5 || used.has(slot)) {
+      slot = [0,1,2,3,4,5].find(x => !used.has(x));
+      if (slot === undefined) continue;
+    }
+    used.add(slot);
+    out.push({ ...ph, slot, position: slot, is_primary: slot === 0 });
+    if (out.length === 6) break;
+  }
+  return out.sort((a,b) => a.slot - b.slot);
+}
+async function ensureMainPhotoRow() {
+  // Accounts from the old app may have avatar_url but no profile_photos row.
+  // Materialize it as slot 0 so adding a 2nd photo cannot replace the main.
+  if (state.myPhotos.some(ph => ph.slot === 0) || !state.profile?.avatar_url) return;
+  const url = state.profile.avatar_url;
+  const marker = "/profile-photos/";
+  const path = url.includes(marker) ? decodeURIComponent(url.split(marker)[1].split("?")[0]) : `${state.user.id}/main.jpg`;
+  let { data, error } = await sb.from("profile_photos")
+    .insert({ user_id: state.user.id, storage_path: path, url, position: 0, is_primary: true, slot: 0 })
+    .select("id,storage_path,url,position,is_primary").single();
+  if (error && /slot|column|schema cache/i.test(error.message || "")) {
+    ({ data, error } = await sb.from("profile_photos")
+      .insert({ user_id: state.user.id, storage_path: path, url, position: 0, is_primary: true })
+      .select("id,storage_path,url,position,is_primary").single());
+  }
+  if (error) throw error;
+  state.myPhotos.push({ ...data, slot: 0 });
 }
 function photoAtSlot(slot) {
   return state.myPhotos.find(ph => (ph.slot ?? ph.position) === slot)
@@ -2091,7 +2132,7 @@ function photosGridHtml() {
         : `<button type="button" class="photo-slot" data-act="photo-add" data-slot="${slot}" aria-label="Add ${label} photo">
             <b>＋</b><span>${label}</span></button>`;
     }).join("")}</div>
-    <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>`;
+    <input id="r-photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="file-hidden" aria-label="Choose photo">`;
 }
 function viewEdit() {
   const p = state.profile;
@@ -2186,7 +2227,7 @@ async function syncPhotoOrder() {
     if (error) throw error;
     Object.assign(ph, fields);
   }
-  const main = ordered.find(ph => (ph.slot ?? ph.position) === 0) || ordered[0];
+  const main = ordered.find(ph => (ph.slot ?? ph.position) === 0);
   if (main) {
     const { error } = await sb.from("profiles").update({ avatar_url: main.url }).eq("id", state.user.id);
     if (error) throw error;
@@ -2201,8 +2242,9 @@ async function saveCropPhoto(btn) {
     // verified-main change was confirmed in the menu/choose flow
   }
   btn.disabled = true;
-  let path = "";
+  let path = "", inserted = null, stage = "upload";
   try {
+    if (slot !== 0) { stage = "main photo"; await ensureMainPhotoRow(); stage = "upload"; }
     const blob = await croppedBlob(); if (!blob) throw new Error("Could not save photo.");
     path = `${state.user.id}/${crypto.randomUUID()}.jpg`;
     const { error: upErr } = await sb.storage.from("profile-photos")
@@ -2211,29 +2253,36 @@ async function saveCropPhoto(btn) {
     const { data } = sb.storage.from("profile-photos").getPublicUrl(path);
     const row = { user_id: state.user.id, storage_path: path, url: data.publicUrl,
       position: slot, is_primary: slot === 0, slot };
-    let { data: inserted, error } = await sb.from("profile_photos").insert(row)
+    stage = "save photo";
+    let { data: ins, error } = await sb.from("profile_photos").insert(row)
       .select("id,storage_path,url,position,is_primary").single();
     if (error && /slot|column|schema cache/i.test(error.message || "")) {
       const { slot: _slot, ...oldRow } = row;
-      ({ data: inserted, error } = await sb.from("profile_photos").insert(oldRow)
+      ({ data: ins, error } = await sb.from("profile_photos").insert(oldRow)
         .select("id,storage_path,url,position,is_primary").single());
     }
     if (error) throw error;
-    inserted.slot = slot;
+    inserted = ins; inserted.slot = slot;
     if (replace) {
       state.myPhotos = state.myPhotos.filter(ph => ph.id !== replace.id);
       await sb.from("profile_photos").delete().eq("id", replace.id);
       if (replace.storage_path) await sb.storage.from("profile-photos").remove([replace.storage_path]);
     }
     state.myPhotos.push(inserted);
+    stage = "photo order";
     await syncPhotoOrder();
     if (c.url.startsWith("blob:")) URL.revokeObjectURL(c.url);
     state.crop = null;
     await loadProfile(); render(); toast("Photo saved");
     if (slot === 0 && state.profile?.verified === false) loadDeck();
   } catch (e) {
-    if (path) await sb.storage.from("profile-photos").remove([path]).catch(() => {});
-    toast(e.message || "Could not save photo.");
+    // Only clean the file when no row was saved; deleting it after a
+    // successful insert would leave a broken photo row behind.
+    if (path && !inserted) await sb.storage.from("profile-photos").remove([path]).catch(() => {});
+    if (inserted) { state.crop = null; await loadMyPhotos(); render(); }
+    const detail = [e?.code, e?.message].filter(Boolean).join(": ").slice(0, 160);
+    console.error("[Chance photo]", { stage, code: e?.code, message: e?.message });
+    toast(detail ? `Photo not saved (${stage} ${detail}).` : "Could not save photo.");
     btn.disabled = false;
   }
 }

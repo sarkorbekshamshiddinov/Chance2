@@ -835,3 +835,5 @@ html[data-theme="cocoa"] .photo-slot span,html[data-theme="black"] .photo-slot s
 .prompt-card{background:var(--peach-soft);border-radius:16px;padding:12px 14px;margin:8px 0}
 .prompt-card p{margin:4px 0 0}
 @media(max-width:380px){.photo-grid{gap:8px}.photo-slot span{font-size:11px;padding:2px 6px}}
+
+.file-hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
