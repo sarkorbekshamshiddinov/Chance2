@@ -276,7 +276,7 @@ function photosOf(p) {
 }
 /* Stage 10 private profile photos: DB may hold a storage path (new) or an
    old public URL. Display via short-lived signed URLs, batch-signed and
-   cached. v42 root cause of slow pictures: only Swipe ever probed/used
+   cached. v43 root cause of slow pictures: only Swipe ever probed/used
    the resized transform, so profile/group/Likes/chat downloaded the full
    900x1200 original (up to 2 MB) for every picture, even 44px avatars,
    and every reload re-signed (new URL = HTTP-cache miss = re-download).
@@ -985,7 +985,7 @@ function bindCrop() {
       render();
     } catch (e) {
       const kind = (f.type || photoExt(f) || "unknown").replace(/^image\//, "").toUpperCase();
-      console.error("[Chance photo]", { stage: "open", type: f.type, name: f.name, message: e?.message || e?.code });
+      console.error("[Chance photo]", { stage: "open", type: f.type, message: e?.message || e?.code });
       toast(/MP|converter|conversion/i.test(e?.message || "")
         ? `That ${kind} photo could not be opened here (${e.message}). Choose another.`
         : `That ${kind} photo could not be opened here. Choose another.`);
@@ -5224,7 +5224,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v42" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v43" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };

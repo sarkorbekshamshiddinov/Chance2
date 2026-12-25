@@ -1,4 +1,6 @@
 # Changelog
+## ?v=43 — 2026-12-25
+Master-prompt Phase 1 safe fixes: app meta description/OG/referrer-policy, photo-open console error no longer logs the file name. No design/SQL/secrets. Regression 184/184 + stage2 78/78.
 ## ?v=42 — 2026-12-25
 Fast pictures everywhere (founder screenshot: group profile T placeholder, still slow). Root cause: only Swipe ever probed/used the resized transform, so profile/group/Likes/chat downloaded the full 900x1200 original (up to 2 MB) even for 44px avatars; every reload re-signed (new URL = HTTP-cache miss). Now right-sized transform variants signed directly per surface (hero 640x853 q68, card 384x512 q65, thumb 192x192 q65), original only on actual transform failure (session switch), signed URLs reused for the tab session (sessionStorage, cleared on sign-out), preloads for matches thumbs / Likes cards+heroes / group member thumbs+heroes / profile tap-through, Supabase preconnect, future uploads capped 500 KB. No design/colour change, no SQL. Regression 184/184 + stage2 78/78.
 ## ?v=41 — 2026-12-25
