@@ -1031,6 +1031,6 @@ main,.reg,.auth,.welcome,.screen{width:100%;max-width:100%;min-width:0;overflow-
 /* v34 drag photos by hand: long-press lifts, others slide to preview */
 .photo-slot.filled{touch-action:pan-y;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .photo-slot.filled img{pointer-events:none;-webkit-user-drag:none}
-.photo-grid.dragging .photo-slot{transition:transform .18s ease}
+.photo-grid.dragging .photo-slot{transition:transform .12s ease;will-change:transform}
 .photo-grid.dragging .photo-slot.dragging{transition:none;z-index:5;position:relative;box-shadow:0 14px 34px rgba(74,44,34,.35);cursor:grabbing}
 @media(hover:hover){.photo-slot.filled{cursor:grab}}

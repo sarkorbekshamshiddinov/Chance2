@@ -3674,33 +3674,57 @@ async function saveCropPhoto(btn) {
    still opens the photo menu; movement before the long-press cancels so
    page scroll keeps working. */
 let photoDrag = null, photoDragSuppressUntil = 0, pendingPhotoOrder = null;
+let photoOrderSaveSeq = 0, photoOrderSaveChain = Promise.resolve();
 function photoOrderIds() {
   return [...state.myPhotos].sort((a,b) => (a.slot ?? a.position) - (b.slot ?? b.position)).map(ph => ph.id);
 }
-async function applyPhotoOrder(ids) {
+function clearPhotoDragTransforms(d) {
+  // v35: drop must settle in the same frame. Inline FLIP transforms,
+  // fixed size and dragging classes never survive pointerup/cancel —
+  // before, they stayed on screen until the network save + reload
+  // finished, so cards overlapped/misaligned for seconds (screenshot).
+  d.grid?.classList.remove("dragging");
+  d.grid?.querySelectorAll(".photo-slot").forEach(x => {
+    x.classList.remove("dragging");
+    x.style.transform = ""; x.style.width = ""; x.style.height = "";
+    x.style.transition = "none";
+  });
+}
+function applyPhotoOrder(ids) {
   const byId = new Map(state.myPhotos.map(ph => [ph.id, ph]));
   const ordered = ids.map(id => byId.get(id)).filter(Boolean);
   if (ordered.length !== state.myPhotos.length) throw new Error("Photo order changed. Try again.");
   ordered.forEach((ph, i) => { ph.slot = i; ph.position = i; ph.is_primary = i === 0; });
   state.myPhotos = ordered;
-  await syncPhotoOrder(); // RPC chance_reorder_my_photos, legacy fallback pre-019
-  await loadProfile(); render(); toast("Photo order saved");
-}
-async function dropPhotoOrder(ids) {
-  const before = photoOrderIds();
-  if (ids.join() === before.join()) { render(); return; }
   captureEditFields();
+  render(); // instant snap to final slots, before any network await
+  const seq = ++photoOrderSaveSeq;
+  // Save in background, serialized so rapid drops cannot race; each
+  // sync reads the latest state, only the newest save reports/reverts.
+  photoOrderSaveChain = photoOrderSaveChain.catch(() => {}).then(() => syncPhotoOrder());
+  return photoOrderSaveChain.then(
+    () => { if (seq === photoOrderSaveSeq) toast("Photo order saved"); },
+    async e => {
+      if (seq !== photoOrderSaveSeq) return;
+      await loadMyPhotos(); render();
+      toast(e.message || "Could not save photo order.");
+    });
+}
+function dropPhotoOrder(ids) {
+  const before = photoOrderIds();
+  captureEditFields();
+  if (ids.join() === before.join()) { render(); return; }
   // Verified badge: any drop that changes who is main needs the warning.
   if (state.profile?.verified && ids[0] !== before[0]) {
     pendingPhotoOrder = ids;
+    render(); // settle back to the true order first, then warn
     openSheet(`<h3>Change main photo?</h3>
       <p>New main must match verified live photo. Badge pauses until checked.</p>
       <button class="btn primary" data-act="photo-drag-confirm">Change anyway</button>
       <button class="btn ghost" data-act="sheet-close">Keep main</button>`);
-    render(); return;
+    return;
   }
-  try { await applyPhotoOrder(ids); }
-  catch (e) { await loadMyPhotos(); render(); toast(e.message || "Could not save photo order."); }
+  applyPhotoOrder(ids); // optimistic render now, save in background
 }
 document.addEventListener("pointerdown", e => {
   const el = e.target.closest?.(".photo-slot.filled[data-slot]");
@@ -3757,8 +3781,8 @@ function endPhotoDrag(e, cancelled) {
   if (!d.active) return; // plain tap: click opens the menu as before
   photoDragSuppressUntil = Date.now() + 400;
   const ids = d.order.map(x => photoAtSlot(Number(x.dataset.slot))?.id).filter(Boolean);
-  d.grid.classList.remove("dragging");
-  if (cancelled) { render(); return; }
+  clearPhotoDragTransforms(d);
+  if (cancelled) { captureEditFields(); render(); return; }
   dropPhotoOrder(ids);
 }
 document.addEventListener("pointerup", e => endPhotoDrag(e, false));
@@ -4921,7 +4945,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v34" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v35" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -5096,10 +5120,8 @@ document.addEventListener("click", async e => {
         ph.slot = 0; ph.position = 0;
         await syncPhotoOrder(); closeSheet(); await loadProfile(); render(); toast("Main photo saved");
       } catch (e) { await loadMyPhotos(); render(); toast(e.message || "Could not save photo."); } },
-    "photo-drag-confirm": async () => { const ids = pendingPhotoOrder; pendingPhotoOrder = null;
-      closeSheet(); if (!ids) return;
-      try { await applyPhotoOrder(ids); }
-      catch (e) { await loadMyPhotos(); render(); toast(e.message || "Could not save photo order."); } },
+    "photo-drag-confirm": () => { const ids = pendingPhotoOrder; pendingPhotoOrder = null;
+      closeSheet(); if (ids) applyPhotoOrder(ids); },
     "photo-delete": async () => { const slot = Number(el.dataset.slot), ph = photoAtSlot(slot);
       if (!ph) return;
       if (state.myPhotos.length <= 1) return toast("Keep at least one photo.");
