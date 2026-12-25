@@ -1,4 +1,6 @@
 # Changelog
+## ?v=44 — 2026-12-25
+Phase-1 audit photo bug: global image-error handler had dead transform/original branch (cache keys are variant|path) and removed/replaced photo imgs before photoImgError fallback could swap original. Now photo imgs delegate to photoImgError; photoSrc allowlists Supabase origin/blob/data only (external avatar URLs -> placeholder). Regression 184/184 + stage2 78/78.
 ## ?v=43 — 2026-12-25
 Master-prompt Phase 1 safe fixes: app meta description/OG/referrer-policy, photo-open console error no longer logs the file name. No design/SQL/secrets. Regression 184/184 + stage2 78/78.
 ## ?v=42 — 2026-12-25

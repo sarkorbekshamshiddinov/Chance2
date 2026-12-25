@@ -314,7 +314,13 @@ function freshPhoto(path, variant = "hero") {
 }
 function photoSrc(value, variant = "hero") {
   const path = photoPath(value);
-  if (!path) return value || "";
+  if (!path) {
+    // Allowlist: only our Supabase storage origin, blob/data previews.
+    if (!value) return "";
+    if (value.startsWith("blob:") || value.startsWith("data:")) return value;
+    try { return new URL(value).origin === new URL(SUPABASE_URL).origin ? value : PHOTO_PLACEHOLDER; }
+    catch { return PHOTO_PLACEHOLDER; }
+  }
   return freshPhoto(path, variant)?.url || PHOTO_PLACEHOLDER;
 }
 function photoAttrs(value, variant = "hero") {
@@ -5224,7 +5230,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v43" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v44" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -5696,18 +5702,7 @@ document.addEventListener("keydown", e => {
 document.addEventListener("error", e => {
   const img = e.target;
   if (!(img instanceof HTMLImageElement)) return;
-  // Transformed derivative failed (e.g. transforms not enabled):
-  // fall back to the original signed URL, never show initials for it.
-  const path = img.dataset.photoPath;
-  const hit = path ? signedPhotoCache.get(path) : null;
-  if (hit && img.src === hit.transformed && hit.original) {
-    photoTransformWorks = false;
-    signedPhotoCache.forEach(h => { h.url = h.original; });
-    img.src = hit.original;
-    const host = img.closest("[data-ambient]");
-    if (host) host.dataset.ambient = hit.original;
-    return;
-  }
+  if (img.dataset.photoPath) { photoImgError(img); return; }
   const swipe = img.closest("#swipe-photo");
   if (swipe) {
     swipe.innerHTML = `<div class="swipe-initials">${esc(img.dataset.initial || "?")}</div>`;
