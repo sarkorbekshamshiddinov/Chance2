@@ -3,9 +3,9 @@
    Network-first so a new deploy is never hidden by a stale cache;
    cache is only an offline fallback. Push payloads are JSON
    {title, body, url, tag} sent by the send-push Edge Function. */
-const CACHE = "chance-v41";
-const SHELL = ["./", "./index.html", "./style.css?v=41", "./i18n.js?v=41",
-  "./push-config.js?v=41", "./app.js?v=41", "./manifest.webmanifest",
+const CACHE = "chance-v42";
+const SHELL = ["./", "./index.html", "./style.css?v=42", "./i18n.js?v=42",
+  "./push-config.js?v=42", "./app.js?v=42", "./manifest.webmanifest",
   "./icon.svg"];
 
 self.addEventListener("install", event => {
