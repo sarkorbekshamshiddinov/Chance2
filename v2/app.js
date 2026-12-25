@@ -157,6 +157,7 @@ const state = {
   deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "", chatDraft: "",
 };
 let historyDepth = 0, lastHistorySig = null, restoringHistory = false;
+let historyStack = []; // sig per depth, to know what Back would actually reach
 function applyTheme() {
   const t = localStorage.getItem("chanceV2Theme") || "light";
   document.documentElement.dataset.theme = t === "light" ? "" : t;
@@ -3790,9 +3791,8 @@ function closeSheet() {
   sheetReturnFocus = null;
 }
 function closeSheetFromUser() {
-  if (historyDepth > 0 && history.state?.chance && lastHistorySig?.sheet
-      && $("#sheet-root").innerHTML) history.back();
-  else closeSheet();
+  if (overlayCloseCanGoBack("sheet") && $("#sheet-root").innerHTML) history.back();
+  else { closeSheet(); syncHistory(); }
 }
 function profileSheet(p, actions="", photoIdx=0) {
   if (!p) return;
@@ -4381,11 +4381,40 @@ function syncHistory() {
   history[replace ? "replaceState" : "pushState"](
     { chance: true, depth: historyDepth, sig }, "",
     location.pathname + location.search + location.hash);
+  historyStack.length = historyDepth;
+  historyStack[historyDepth] = sig;
   lastHistorySig = sig;
 }
 function goBackInApp(fallback) {
   if (historyDepth > 0 && history.state?.chance) { history.back(); return true; }
   fallback(); return false;
+}
+const HISTORY_BASE_KEYS = ["view","tab","groupsTab","matchesTab","chatId","groupId","editChapter"];
+/* Closing an overlay may use history.back() ONLY when the previous entry
+   is the same screen without that overlay. After Edit/Account/Admin ->
+   back to the Settings panel, the previous entry is that subpage, so
+   history.back() from the panel X reopened the subpage (exit loop).
+   In that case close in place; syncHistory replaces the panel entry. */
+function overlayCloseCanGoBack(kind) {
+  const prev = historyStack[historyDepth - 1];
+  return historyDepth > 0 && history.state?.chance && !!lastHistorySig?.[kind] &&
+    !!prev && !prev[kind] &&
+    HISTORY_BASE_KEYS.every(k => prev[k] === lastHistorySig[k]) &&
+    (kind === "panel" ? prev.sheet === lastHistorySig.sheet
+                      : prev.panel === lastHistorySig.panel);
+}
+function closeSettingsPanel() {
+  captureFeedback();
+  if (overlayCloseCanGoBack("panel")) history.back();
+  else { state.settingsPanel = false; state.settingsSection = null; render(); }
+}
+/* "← Settings" from Edit/Account/Admin: Back only if it lands on the
+   panel entry; otherwise (chapter entries, deep entry) go there directly
+   so the label always tells the truth. */
+function backToSettingsPanel() {
+  const prev = historyStack[historyDepth - 1];
+  if (historyDepth > 0 && history.state?.chance && prev?.panel) history.back();
+  else { state.view = "app"; state.settingsPanel = true; state.settingsSection = null; render(); }
 }
 window.addEventListener("popstate", e => {
   const sig = e.state?.sig;
@@ -4399,11 +4428,13 @@ window.addEventListener("popstate", e => {
     else if (state.user && state.profile) startRegistration();
     else state.view = "welcome";
     lastHistorySig = null; historyDepth = e.state.depth || 0;
+    historyStack[historyDepth] = sig;
     render(); return;
   }
   restoringHistory = true;
   historyDepth = e.state.depth || 0;
   lastHistorySig = sig;
+  historyStack[historyDepth] = sig;
   if (!sig.sheet && $("#sheet-root").innerHTML) closeSheet();
   state.settingsPanel = !!sig.panel;
   if (!sig.panel) state.settingsSection = null;
@@ -4767,12 +4798,8 @@ document.addEventListener("click", async e => {
     },
     "matches-tab": () => { state.matchesTab = el.dataset.tab; if (state.matchesTab === "likes") state.notifyDots.likes = false; else state.notifyDots.matches = false; render(); loadLikes(); },
     "open-settings": () => { state.settingsPanel = true; render(); },
-    "settings-close": () => { captureFeedback();
-      if (historyDepth > 0 && history.state?.chance && lastHistorySig?.panel) history.back();
-      else { state.settingsPanel = false; state.settingsSection = null; render(); } },
-    "settings-panel-back": () => { if (e.target === el) { captureFeedback();
-      if (historyDepth > 0 && history.state?.chance && lastHistorySig?.panel) history.back();
-      else { state.settingsPanel = false; state.settingsSection = null; render(); } } },
+    "settings-close": () => closeSettingsPanel(),
+    "settings-panel-back": () => { if (e.target === el) closeSettingsPanel(); },
     "settings-section": () => { captureFeedback();
       state.settingsSection = state.settingsSection === el.dataset.value ? null : el.dataset.value; render(); },
     "notify-toggle": () => { const prefs = notifyPrefs(); prefs[el.dataset.value] = !prefs[el.dataset.value];
@@ -4791,7 +4818,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v32" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v33" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -4801,7 +4828,7 @@ document.addEventListener("click", async e => {
       state.view = "settings"; render(); },
     "admin-open": () => { captureFeedback(); state.settingsPanel = false;
       state.settingsSection = null; state.view = "admin"; render(); loadModerationQueue(); },
-    "admin-back": () => goBackInApp(() => { state.view = "app"; state.settingsPanel = true; render(); }),
+    "admin-back": () => backToSettingsPanel(),
     "admin-tab": () => { state.adminTab = el.dataset.value; render(); loadModerationQueue(); },
     "admin-refresh": () => loadModerationQueue(),
     "admin-assign": async () => {
@@ -4896,13 +4923,12 @@ document.addEventListener("click", async e => {
       setTimeout(() => $("#pw-current")?.focus(), 60); },
     "pw-cancel": () => { state.pwOpen = false; render(); },
     "pw-save": () => changePassword(),
-    "settings-back": () => { state.pwOpen = false;
-      goBackInApp(() => { state.view = "app"; state.settingsPanel = true; render(); }); },
+    "settings-back": () => { state.pwOpen = false; backToSettingsPanel(); },
     "settings-back2": () => { cleanupVerification();
       if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
       state.crop = null; state.editChapter = null;
       Object.keys(editState).forEach(k => delete editState[k]);
-      state.view = "app"; state.settingsPanel = true; render();
+      backToSettingsPanel();
     },
     "open-edit": () => {
       state.settingsPanel = false; state.settingsSection = null;
@@ -5250,11 +5276,7 @@ document.addEventListener("keydown", e => {
   }
   if (e.key === "Escape") {
     if ($("#sheet-root").innerHTML) closeSheetFromUser();
-    else if (state.settingsPanel) {
-      captureFeedback();
-      if (historyDepth > 0 && history.state?.chance && lastHistorySig?.panel) history.back();
-      else { state.settingsPanel = false; state.settingsSection = null; render(); }
-    }
+    else if (state.settingsPanel) closeSettingsPanel();
   }
   if (e.key === "Enter" && ["login","signup","forgot","recovery"].includes(state.view)
       && e.target.tagName === "INPUT") {
