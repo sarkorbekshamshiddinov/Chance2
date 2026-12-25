@@ -1549,6 +1549,18 @@ async function openGroupChat(g) {
     const { data: people } = await sb.from("profiles").select(cols)
       .in("id", members.map(m => m.user_id));
     const byId = Object.fromEntries((people || []).map(x => [x.id, x]));
+    // Full profile photos for member profile sheets (SQL019 RLS:
+    // shared joined group may view). Avatar fallback if query fails.
+    const { data: photoRows } = await sb.from("profile_photos")
+      .select("user_id,storage_path,url,position,is_primary,slot")
+      .in("user_id", members.map(m => m.user_id))
+      .order("position").order("created_at");
+    [...(photoRows || [])].sort((a,b) => (b.is_primary - a.is_primary) || ((a.slot ?? a.position ?? 9) - (b.slot ?? b.position ?? 9))).forEach(row => {
+      const person = byId[row.user_id], value = row.storage_path || row.url;
+      if (!person || !value) return;
+      person.photos = person.photos || [];
+      if (!person.photos.includes(value) && person.photos.length < 6) person.photos.push(value);
+    });
     state.groupMembers = members.map(m => ({ ...m, person: byId[m.user_id] }))
       .filter(m => m.person);
   }
@@ -1585,7 +1597,9 @@ function viewGroupChat() {
     if (m.kind === "place" && !PLACES.length) ensurePlaces().then(()=>{const p=placeByName(m.place_name); if(p) ensurePlacePhotos([p]); if(state.view==="group-chat") render();}).catch(()=>{});
     return `${sep}<div class="bubble ${m.sender_id===state.user.id?"me":"them"}${knownPlace?" place-bubble":""}${m.kind==="voice"?" voice-bubble":""}"
       data-msg-id="${esc(m.id)}" data-sender="${esc(m.sender_id)}" ${knownPlace ? `tabindex="0" data-act="place" data-name="${esc(m.place_name)}"` : ""}>
-      ${m.sender_id!==state.user.id ? `<b class="bubble-name">${esc(groupMemberName(m.sender_id))}</b>` : ""}
+      ${m.sender_id!==state.user.id ? (() => { const sender = state.groupMembers.find(x => x.user_id === m.sender_id)?.person;
+        return sender ? `<button class="bubble-sender" data-act="group-member" data-id="${esc(m.sender_id)}" aria-label="${esc(sender.first_name)}">${thumb(sender, "thumb bubble-thumb")}<b class="bubble-name">${esc(sender.first_name)}</b></button>`
+          : `<b class="bubble-name">${esc(groupMemberName(m.sender_id))}</b>`; })() : ""}
       ${knownPlace ? placeBubbleInner(m.place_name) : m.kind==="voice" ? voiceBubbleInner(m) : esc(m.body)}
       <time>${new Date(m.created_at).toLocaleTimeString(appLocale(), {hour:"2-digit",minute:"2-digit",timeZone:"Europe/Warsaw"})}</time></div>`;
   }).join("");
@@ -4157,8 +4171,8 @@ function profileSheet(p, actions="", photoIdx=0) {
     ${p.summary_visible && p.summary_text ? `<div class="kv"><b>What I'm looking for</b><span data-user-content>${esc(p.summary_text)}</span></div>` : ""}
     ${ints.length ? `<div class="chips">${ints.map(i=>`<span class="chip on">${esc(i)}</span>`).join("")}</div>` : ""}
     ${actions}
-    <button class="menu-row" data-act="sheet-report" data-id="${esc(p.id)}">Report</button>
-    <button class="menu-row danger" data-act="sheet-block" data-id="${esc(p.id)}">Block</button>
+    ${p.id !== state.user?.id ? `<button class="menu-row" data-act="sheet-report" data-id="${esc(p.id)}">Report</button>
+    <button class="menu-row danger" data-act="sheet-block" data-id="${esc(p.id)}">Block</button>` : ""}
     <button class="btn ghost" data-act="sheet-close">Close</button>`);
 }
 function filtersSheet() {
@@ -5181,7 +5195,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v40" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v41" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };

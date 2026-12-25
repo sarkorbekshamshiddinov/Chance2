@@ -1,4 +1,6 @@
 # Changelog
+## ?v=41 — 2026-12-25
+Group member profile fix (founder: in a group, user can't see other user's profile). Audit: profile was reachable only via group header → Members list; sender name in group chat bubbles was plain text with no avatar/tap, and member profiles carried only avatar_url (one photo). Now every other member's message shows small avatar + name as a 44px tap target opening the full profile sheet; group members load all profile_photos (primary/slot order, max 6, SQL019 shared-joined-group RLS, avatar fallback); Members list tap unchanged; own profile sheet no longer shows Report/Block on yourself. Long-press message menu unchanged (tap suppressed after long-press). No design/colour change, no SQL. Regression 184/184 + stage2 77/77.
 ## ?v=40 — 2026-12-25
 VAPID public key set in push-config.js (founder generated pair in local browser generator, public key only shared; private key never in repo/chat, goes only to Supabase Edge Function secrets). Push subscription flow now has its applicationServerKey; closed-app push still needs send-push deploy + secrets (VAPID_PUBLIC_KEY same value, VAPID_PRIVATE_KEY, VAPID_SUBJECT, CHANCE_PUSH_SECRET) + Database Webhooks + SQL021 (founder-run Success 2026-12-25) before notifications arrive with app closed. No design/colour change, no SQL.
 ## ?v=39 — 2026-12-25
