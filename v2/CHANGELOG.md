@@ -1,4 +1,6 @@
 # Changelog
+## ?v=31 — 2026-12-25
+iPhone left-crop fix (founder screenshot: Edit Profile shifted left, text cut). Root cause: form fields inherited 14px label size, iOS Safari auto-zoomed on focus and stayed zoomed/panned. All input/textarea/select now min 16px, text-size-adjust 100%, screens width-capped with overflow-x clip, Settings panel/sheet/bottombar safe widths, render resets horizontal pan. No design change. Regression 184/184 + stage2 49/49.
 ## ?v=30 — 2026-12-25
 Stage 2/3 audit P1 frontend fixes: load-error retry (no incomplete-profile app bypass), DOB 18-100 required for completeness, registration cleanup after commit, honest nearby copy, chat/group load-older pagination, realtime subscribe/resync on reconnect/visibility/online, re-crop signed URL, verified confirm on make/delete main, push hash deep links, sheet focus trap/restore/labels + toast status, browser Back history for views/sheets, i18n duplicate/context keys fixed. SQL019 core RLS/integrity + delete-account server plan/template prepared, NOT run/deployed. Regression 184/184 + stage2 behavioural 46/46.
 ## ?v=29 — 2026-12-24

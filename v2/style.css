@@ -1010,3 +1010,21 @@ html[data-theme="black"] .ambient-halo{opacity:.56}
 .pw-actions{display:flex;gap:12px}
 .pw-actions .btn{flex:1}
 @media(prefers-reduced-motion:reduce){.pw-bar i{transition:none}}
+
+/* iPhone left-crop fix (?v=31): form fields inherited the 14px label size,
+   so iOS Safari auto-zoomed on focus and stayed zoomed/panned left on the
+   next screen (Edit Profile cut off in founder screenshot). 16px minimum on
+   every text-entry control stops the zoom; width guards keep every screen
+   inside the visual viewport. No design change. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+input,textarea,select{font-size:max(16px,1em)}
+#app{width:100%;max-width:min(520px,100%)}
+@media(min-width:900px){#app{max-width:min(1120px,100%)}}
+main,.reg,.auth,.welcome,.screen{width:100%;max-width:100%;min-width:0;overflow-x:clip}
+.reg>*{min-width:0;max-width:100%}
+.edit-chapters{max-width:100%}
+.edit-chapter-row{min-width:0}
+.edit-chapter-row>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.settings-panel{width:min(370px,calc(100vw - 24px));max-width:calc(100vw - 24px)}
+.sheet{max-width:100%}
+@media(max-width:430px){.bottombar{width:calc(100% - 20px)}}

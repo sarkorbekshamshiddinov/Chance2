@@ -4403,6 +4403,7 @@ function render() {
     settings: viewSettings, edit: viewEdit, admin: viewAdmin, restricted: viewRestricted,
   };
   app.innerHTML = (views[state.view] || viewWelcome)() + settingsPanelHtml();
+  if (window.scrollX) window.scrollTo(0, window.scrollY); // never stay panned left (iOS zoom)
   document.body.classList.toggle("sheet-open", state.settingsPanel || !!$("#sheet-root").innerHTML);
   translateUi(app);
   hydratePhotos(app);
@@ -4715,7 +4716,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v30" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v31" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
