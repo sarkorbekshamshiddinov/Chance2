@@ -4625,6 +4625,8 @@ function render() {
     top: oldMsgs.scrollTop,
     nearBottom: oldMsgs.scrollHeight - oldMsgs.scrollTop - oldMsgs.clientHeight < 90,
   } : null;
+  const panelScroll = settingsWasOpen && state.settingsPanel
+    ? $(".settings-panel")?.scrollTop : null;
   const app = $("#app");
   const views = {
     welcome: viewWelcome, login: viewLogin, signup: viewSignup, forgot: viewForgot,
@@ -4710,6 +4712,7 @@ function render() {
   bindSearch("group-search", v => { state.groupQuery = v; });
   bindSearch("place-search", v => { state.placeQuery = v; });
   const panelEl = $(".settings-panel");
+  if (panelEl && panelScroll) panelEl.scrollTop = panelScroll;
   if (panelEl && panelOpening)
     (panelEl.querySelector('[data-act="settings-close"]') || focusableIn(panelEl)[0])
       ?.focus({ preventScroll: true });
@@ -4935,17 +4938,37 @@ document.addEventListener("click", async e => {
     "notify-disable": () => disableNotifications(),
     "notify-open": () => openNotifyTarget(el.dataset.target, el.dataset.id),
     "notify-close": () => { el.closest(".notify-toast")?.remove(); },
-    "feedback-cat": () => { captureFeedback(); state.feedbackDraft.category = el.dataset.value; render(); },
+    "feedback-cat": () => { captureFeedback();
+      // v36: select in place, never render(). A full render recreated the
+      // Settings panel (scroll reset to top + slide-in replay), so the tap
+      // looked lost and the chosen chip jumped off-screen. Explicit choice
+      // only: nothing is preselected, tap sets exactly one category.
+      state.feedbackDraft.category = el.dataset.value;
+      document.querySelectorAll('[data-act="feedback-cat"]').forEach(c => {
+        const on = c.dataset.value === el.dataset.value;
+        c.classList.toggle("on", on);
+        c.setAttribute("aria-pressed", on);
+      });
+      const err = $("#fb-error"); if (err) err.textContent = "";
+    },
     "feedback-again": () => { state.feedbackSent = false; render(); },
     "feedback-send": async () => {
       captureFeedback();
       const fb = state.feedbackDraft;
-      if (!fb.category) { $("#fb-error").textContent = "Choose a category."; return; }
+      // State is authoritative; the visible .on chip is the fallback so
+      // what the user sees selected is exactly what gets sent.
+      if (!fb.category)
+        fb.category = document.querySelector('[data-act="feedback-cat"].on')?.dataset.value || "";
+      if (!["bug","idea","account","other"].includes(fb.category)) {
+        fb.category = "";
+        $("#fb-error").textContent = "Choose a category."; return;
+      }
+      $("#fb-error").textContent = "";
       if (!fb.message.trim()) { $("#fb-error").textContent = "Write your feedback."; return; }
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v35" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v36" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
