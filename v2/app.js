@@ -207,7 +207,7 @@ function resetUserState() {
     adminError: "", adminDecision: null, appealDraft: "",
   verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   });
-  state.blockedIds = new Set(); signedPhotoCache.clear();
+  state.blockedIds = new Set(); signedPhotoCache.clear(); preloadedPhotos.clear(); signingPhotos.clear();
   Object.keys(editState).forEach(k => delete editState[k]);
   ["chanceV2HiddenGroups","chanceV2SavedPlaces","chanceV2HiddenMsgs",
    "chanceV2HiddenGroupMsgs","chanceV2Filters3"].forEach(k => localStorage.removeItem(k));
@@ -277,8 +277,12 @@ function photosOf(p) {
 /* Stage 10 private profile photos: DB may hold a storage path (new) or an
    old public URL. Display always via short-lived signed URLs, batch-signed
    and cached; before SQL016 the public URL is the graceful fallback. */
-const signedPhotoCache = new Map(); // path -> {url, exp}
+const signedPhotoCache = new Map(); // path -> {url, original, transformed, exp}
+const signingPhotos = new Map(); // path -> Promise (dedupe concurrent batches)
+const preloadedPhotos = new Map(); // display url -> Image (keeps decode/cache warm)
+let photoTransformWorks = null; // null=untested, true/false this session
 const PHOTO_PLACEHOLDER = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+const PHOTO_TRANSFORM = { width: 720, height: 960, resize: "cover", quality: 75 };
 function photoPath(value) {
   if (!value || typeof value !== "string") return "";
   const clean = value.split("?")[0];
@@ -289,12 +293,14 @@ function photoPath(value) {
   if (/^https?:\/\//i.test(value) || value.startsWith("blob:") || value.startsWith("data:")) return "";
   return clean.replace(/^\/+/, "");
 }
+function freshPhoto(path) {
+  const hit = signedPhotoCache.get(path);
+  return hit && hit.exp > Date.now() + 60000 ? hit : null;
+}
 function photoSrc(value) {
   const path = photoPath(value);
   if (!path) return value || "";
-  const hit = signedPhotoCache.get(path);
-  if (hit && hit.exp > Date.now() + 60000) return hit.url;
-  return PHOTO_PLACEHOLDER;
+  return freshPhoto(path)?.url || PHOTO_PLACEHOLDER;
 }
 function photoAttrs(value) {
   const path = photoPath(value);
@@ -303,29 +309,121 @@ function photoAttrs(value) {
 function photoImg(value, extra="") {
   return value ? `<img src="${esc(photoSrc(value))}" alt=""${photoAttrs(value)}${extra}>` : "";
 }
+/* v37 fast photos. Before: card rendered with a placeholder, THEN one
+   batch-sign round-trip for only the visible img, THEN the full
+   900x1200 download — sequential, every card/photo, nothing preloaded.
+   Now: sign a whole window in one batch (original + 720x960 transform
+   in parallel), preload/decode current + next cards, main photo gets
+   fetchpriority=high. Transform is probed off the critical path: the
+   first photo always uses the original, a transformed copy is tested
+   in the background, and only a proven transform is ever displayed;
+   any transform error falls back to the original signed URL and
+   disables transforms for the session (free-plan safe). */
+async function signPhotoPaths(values) {
+  const paths = [...new Set((values || []).map(photoPath).filter(Boolean))]
+    .filter(path => !freshPhoto(path));
+  if (!paths.length || !sb || !state.user) return;
+  const todo = paths.filter(path => !signingPhotos.has(path));
+  if (todo.length) {
+    const job = (async () => {
+      const bucket = sb.storage.from("profile-photos");
+      const [orig, trans] = await Promise.all([
+        bucket.createSignedUrls(todo, 3600).catch(e => ({ error: e })),
+        photoTransformWorks === false ? Promise.resolve(null)
+          : bucket.createSignedUrls(todo, 3600, { transform: PHOTO_TRANSFORM })
+              .catch(e => ({ error: e })),
+      ]);
+      if (orig.error) throw orig.error;
+      const transByPath = new Map();
+      (trans?.data || []).forEach((row, i) => {
+        if (row.signedUrl) transByPath.set(row.path || todo[i], row.signedUrl);
+      });
+      (orig.data || []).forEach((row, i) => {
+        const path = row.path || todo[i];
+        if (!row.signedUrl) return;
+        const transformed = transByPath.get(path) || "";
+        signedPhotoCache.set(path, {
+          original: row.signedUrl, transformed,
+          url: photoTransformWorks && transformed ? transformed : row.signedUrl,
+          exp: Date.now() + 3600000,
+        });
+      });
+    })();
+    todo.forEach(path => signingPhotos.set(path, job));
+    job.finally(() => todo.forEach(path => {
+      if (signingPhotos.get(path) === job) signingPhotos.delete(path);
+    })).catch(() => {});
+  }
+  await Promise.allSettled(paths.map(path => signingPhotos.get(path)).filter(Boolean));
+}
+function preloadPhotoUrl(url, priority = "low") {
+  if (!url || url === PHOTO_PLACEHOLDER) return null;
+  let img = preloadedPhotos.get(url);
+  if (!img) {
+    img = new Image();
+    img.decoding = "async";
+    if ("fetchPriority" in img) img.fetchPriority = priority;
+    img.src = url;
+    if (img.decode) img.decode().catch(() => {});
+    preloadedPhotos.set(url, img);
+    if (preloadedPhotos.size > 60)
+      preloadedPhotos.delete(preloadedPhotos.keys().next().value);
+  } else if (priority === "high" && "fetchPriority" in img) img.fetchPriority = "high";
+  return img;
+}
+function probePhotoTransform() {
+  if (photoTransformWorks !== null) return;
+  const hit = [...signedPhotoCache.values()].find(h => h.transformed);
+  if (!hit) { photoTransformWorks = false; return; }
+  const img = new Image();
+  img.onload = () => {
+    photoTransformWorks = true;
+    signedPhotoCache.forEach(h => { if (h.transformed) h.url = h.transformed; });
+  };
+  img.onerror = () => { photoTransformWorks = false; };
+  img.src = hit.transformed;
+}
+async function preloadPhotos(values, priority = "low") {
+  const list = (values || []).filter(Boolean);
+  await signPhotoPaths(list);
+  list.forEach((v, i) => preloadPhotoUrl(photoSrc(v),
+    i === 0 && priority === "high" ? "high" : "low"));
+  probePhotoTransform();
+}
+/* Window: all photos of the current card (tap-through ready) + main
+   photos of the next 3 cards, signed in ONE batch, decoded ahead. */
+function deckPhotoWindow() {
+  const cur = state.deck[state.deckIdx];
+  const values = cur ? [...photosOf(cur)] : [];
+  for (let i = 1; i <= 3; i++) {
+    const next = state.deck[state.deckIdx + i];
+    if (next) values.push(photosOf(next)[0]);
+  }
+  return values.filter(Boolean);
+}
+async function preloadDeckPhotos() {
+  const values = deckPhotoWindow();
+  if (!values.length) return;
+  await signPhotoPaths(values);
+  const cur = state.deck[state.deckIdx];
+  const curPhotos = cur ? photosOf(cur) : [];
+  values.forEach(v => preloadPhotoUrl(photoSrc(v),
+    v === curPhotos[state.photoIdx] ? "high" : "low"));
+  probePhotoTransform();
+}
 async function hydratePhotos(root) {
   if (!root || !sb || !state.user) return;
   const imgs = [...root.querySelectorAll("img[data-photo-path]")];
-  const paths = [...new Set(imgs.map(i => i.dataset.photoPath).filter(path => {
-    const hit = signedPhotoCache.get(path);
-    return !(hit && hit.exp > Date.now() + 60000);
-  }))];
-  if (paths.length) {
-    try {
-      const { data, error } = await sb.storage.from("profile-photos").createSignedUrls(paths, 3600);
-      if (error) throw error;
-      (data || []).forEach((row, i) => {
-        const path = row.path || paths[i];
-        if (row.signedUrl) signedPhotoCache.set(path, { url: row.signedUrl, exp: Date.now() + 3600000 });
-      });
-    } catch {
+  if (imgs.length) {
+    try { await signPhotoPaths(imgs.map(i => i.dataset.photoPath)); }
+    catch {
       // Before SQL016 (or signing denied): old public URLs still display.
       imgs.forEach(img => { if (img.dataset.photoFallback?.startsWith("http")) img.src = img.dataset.photoFallback; });
     }
   }
   imgs.forEach(img => {
-    const hit = signedPhotoCache.get(img.dataset.photoPath);
-    if (hit && img.isConnected) {
+    const hit = freshPhoto(img.dataset.photoPath);
+    if (hit && img.isConnected && img.src !== hit.url) {
       img.src = hit.url;
       const host = img.closest("[data-ambient]");
       if (host) host.dataset.ambient = hit.url;
@@ -336,19 +434,10 @@ async function hydratePhotos(root) {
 async function resolvePhotoUrl(value) {
   const path = photoPath(value);
   if (!path) return value || "";
-  const hit = signedPhotoCache.get(path);
-  if (hit && hit.exp > Date.now() + 60000) return hit.url;
-  try {
-    const { data, error } = await sb.storage.from("profile-photos").createSignedUrl(path, 3600);
-    if (error) throw error;
-    if (data?.signedUrl) {
-      signedPhotoCache.set(path, { url: data.signedUrl, exp: Date.now() + 3600000 });
-      return data.signedUrl;
-    }
-  } catch {
-    if (typeof value === "string" && /^https?:\/\//i.test(value)) return value;
-  }
-  return "";
+  await signPhotoPaths([value]).catch(() => {});
+  const hit = freshPhoto(path);
+  if (hit) return hit.original; // crop/re-crop needs full quality
+  return /^https?:\/\//i.test(value) ? value : "";
 }
 function thumb(p, cls="thumb") {
   const url = photosOf(p)[0];
@@ -1070,6 +1159,7 @@ async function loadDeck() {
     if (state.migrationMissing) throw new Error("Chance is finishing setup. Try again later.");
     if (error) throw error;
     state.deck = data || []; state.deckIdx = 0; state.photoIdx = 0;
+    await preloadDeckPhotos().catch(() => {});
   } catch (e) {
     state.deckError = e.message || "Could not load people.";
   }
@@ -1106,7 +1196,7 @@ function viewSwipe() {
   const url = photos[Math.min(state.photoIdx, photos.length - 1)];
   return `<main class="swipe-wrap${url ? " ambient-wrap" : ""}">
     <div class="swipe-photo" id="swipe-photo" tabindex="0" role="button" aria-label="Change picture"${url ? ` data-ambient="${esc(photoSrc(url))}"` : ""}>
-      ${url ? `<span class="ambient-halo" aria-hidden="true"></span><img src="${esc(photoSrc(url))}" alt=""${photoAttrs(url)} data-initial="${esc(initials(p.first_name))}">`
+      ${url ? `<span class="ambient-halo" aria-hidden="true"></span><img src="${esc(photoSrc(url))}" alt="" fetchpriority="high" decoding="async"${photoAttrs(url)} data-initial="${esc(initials(p.first_name))}">`
             : `<div class="swipe-initials">${esc(initials(p.first_name))}</div>`}
     </div>
     <div class="swipe-shade"></div>${top}
@@ -1162,7 +1252,8 @@ async function swipe(isLike, likeMessage = null) {
   if (error) { toast(error.message || "Could not save. Try again."); return; }
   if (state.deck === deckRef && state.deck[state.deckIdx]?.id === p.id) state.deckIdx++;
   state.photoIdx = 0;
-  if (state.deckIdx >= state.deck.length) loadDeck(); else render();
+  if (state.deckIdx >= state.deck.length) loadDeck();
+  else { render(); preloadDeckPhotos().catch(() => {}); }
   if (isLike) { checkMatch(p); setTimeout(() => checkMatch(p), 1400); }
 }
 async function swipePerson(personId, isLike, likeMessage = null) {
@@ -4968,7 +5059,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v36" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v37" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -5447,6 +5538,18 @@ document.addEventListener("keydown", e => {
 document.addEventListener("error", e => {
   const img = e.target;
   if (!(img instanceof HTMLImageElement)) return;
+  // Transformed derivative failed (e.g. transforms not enabled):
+  // fall back to the original signed URL, never show initials for it.
+  const path = img.dataset.photoPath;
+  const hit = path ? signedPhotoCache.get(path) : null;
+  if (hit && img.src === hit.transformed && hit.original) {
+    photoTransformWorks = false;
+    signedPhotoCache.forEach(h => { h.url = h.original; });
+    img.src = hit.original;
+    const host = img.closest("[data-ambient]");
+    if (host) host.dataset.ambient = hit.original;
+    return;
+  }
   const swipe = img.closest("#swipe-photo");
   if (swipe) {
     swipe.innerHTML = `<div class="swipe-initials">${esc(img.dataset.initial || "?")}</div>`;
