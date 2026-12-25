@@ -1,6 +1,6 @@
 # Chance — server-side account deletion plan (SEC-07)
 
-**Status: plan + template only. Nothing deployed, no frontend change.**
+**Status: frontend wired in v39, function NOT deployed. Founder deploy steps below.**
 Template: `supabase/functions/delete-account/index.ts`
 Audit ref: SEC-07 (stage-1 audit 2026-12-25). Run/deploy order is at the end.
 
@@ -152,22 +152,30 @@ If `reported_id` is `NOT NULL`, choose before deploy: alter it nullable
 anonymising (decision 3). The template fails closed in that case —
 deletion stops before the auth user is touched and can be retried.
 
-## Deploy + frontend switch (when approved, in this order)
+## Deploy (exact founder steps, in this order)
 
-1. SQL011 → SQL015 → SQL016 → SQL018 (+bootstrap) → photo-RPC frontend
-   change → SQL019, each verified (see SQL019 header).
-2. Deploy function (dashboard → Edge Functions, or CLI
-   `supabase functions deploy delete-account`) with `verify_jwt = true`.
-   Set `CHANCE_ALLOWED_ORIGIN` if the app origin changes. No other
-   secrets to set: Supabase injects URL/anon/service-role.
-3. Test on **throwaway accounts only** (script below).
-4. Frontend release: replace the `delete-confirm` handler — password
-   re-auth (decision 1) → `sb.functions.invoke('delete-account',
-   { body: { confirm: 'DELETE' } })` → on success `signOut()`, clear
-   user-scoped localStorage, welcome screen; on failure keep the user
-   signed in with an honest retry message. Remove the browser-side
-   storage listing and the `delete_my_account_data` call.
-5. Only after that release is live: revoke the old RPC
+Already done 2026-12-25: SQL011/015/016/018+Admin, SQL019, SQL020.
+Frontend v39 already calls this function (password re-auth first;
+legacy browser cleanup only if the function returns 404/not-found,
+reported honestly as profile-only deletion). So deploy = function only.
+
+1. Run the Preflight queries above in SQL Editor, screenshot output.
+   If `reports.reported_id` is NOT NULL, stop and tell Muse (small
+   alter SQL needed before deploy, or decision 3 changes).
+2. Dashboard route (no CLI): Supabase Dashboard → **Edge Functions** →
+   **Deploy a new function** → name exactly `delete-account` → paste
+   the whole `supabase/functions/delete-account/index.ts` → Deploy.
+   Keep **Verify JWT** ON (default) for this function.
+   CLI alternative from the `chance-v2` folder:
+   `supabase functions deploy delete-account --project-ref denkrcmpwsleqvxkqoog`
+3. Secrets: none to add. Supabase auto-injects `SUPABASE_URL`,
+   `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` into Edge
+   Functions. Optional `CHANCE_ALLOWED_ORIGIN` only if the app origin
+   changes from `https://sarkorbekshamshiddinov.github.io`.
+   Never copy the service-role key into chat/GitHub/frontend.
+4. Test on **throwaway accounts only** (script below). Never test
+   first on the founder/Admin account.
+5. Only after a throwaway delete fully passes: revoke the old RPC
    (`revoke all on function public.delete_my_account_data()
    from public, anon, authenticated;` — or drop it) in a follow-up SQL,
    so the unreviewed path cannot be called direct-API.

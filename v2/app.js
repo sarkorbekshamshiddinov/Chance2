@@ -3005,6 +3005,7 @@ async function refreshPushStatus() {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
       state.pushStatus = sub ? "subscribed" : (vapidPublicKey() ? "granted" : "setup");
+      if (sub && state.user) savePushSubscription(sub).catch(() => {});
     } catch { state.pushStatus = vapidPublicKey() ? "granted" : "setup"; }
   }
   if (state.settingsPanel && state.settingsSection === "notifications") render();
@@ -3027,8 +3028,27 @@ const urlBase64ToUint8Array = base64 => {
   const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(raw, c => c.charCodeAt(0));
 };
+function pushKeyMatches(sub) {
+  try {
+    const want = urlBase64ToUint8Array(vapidPublicKey());
+    const have = new Uint8Array(sub.options?.applicationServerKey || []);
+    return have.length === want.length && have.every((b, i) => b === want[i]);
+  } catch { return false; }
+}
 async function savePushSubscription(sub) {
   const j = sub.toJSON(); const prefs = notifyPrefs();
+  // SQL021 claim RPC: same device, new account — endpoint row moves
+  // to the signed-in user (possession of endpoint+keys is the proof).
+  const { error: claimError } = await sb.rpc("claim_push_subscription", {
+    p_endpoint: j.endpoint, p_p256dh: j.keys?.p256dh, p_auth: j.keys?.auth,
+    p_notify_matches: prefs.matches, p_notify_groups: prefs.groups,
+    p_notify_likes: prefs.likes,
+    p_user_agent: (navigator.userAgent || "").slice(0, 512),
+  });
+  if (!claimError) return null;
+  if (!/claim_push_subscription|PGRST202|42883|could not find/i.test(
+      (claimError.code || "") + " " + (claimError.message || "")))
+    return claimError;
   const { error } = await sb.from("push_subscriptions").upsert({
     user_id: state.user.id, endpoint: j.endpoint,
     p256dh: j.keys?.p256dh, auth: j.keys?.auth,
@@ -3061,6 +3081,7 @@ async function enableNotifications() {
     if (!vapidPublicKey()) { state.pushStatus = "setup"; toast("Browser allowed. Push setup is finishing."); return; }
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
+    if (sub && !pushKeyMatches(sub)) { await sub.unsubscribe().catch(() => {}); sub = null; }
     if (!sub) sub = await reg.pushManager.subscribe({
       userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapidPublicKey()) });
     const error = await savePushSubscription(sub);
@@ -3312,6 +3333,82 @@ async function changePassword() {
     unlock();
     fail("Check your connection and try again.");
   }
+}
+
+/* Delete account (v39): password re-auth, then the server-side
+   delete-account Edge Function (auth user deleted last, service-role
+   only on the server). Legacy browser cleanup runs ONLY when the
+   function is not deployed yet (404 / not found) and is reported
+   honestly — it cannot remove the login. Real Edge errors never
+   fall back. See DELETE_ACCOUNT_SERVER.md. */
+let deleteBusy = false;
+function deleteFunctionMissing(error) {
+  const status = error?.context?.status || error?.status || 0;
+  const msg = String(error?.message || "");
+  return status === 404 || /function.*not found|not found.*function|no function/i.test(msg);
+}
+async function legacyDeleteAccountData() {
+  const { data: files, error: listError } = await sb.storage.from("profile-photos").list(state.user.id, { limit: 1000 });
+  if (listError) throw listError;
+  const paths = (files || []).filter(f => f.name).map(f => `${state.user.id}/${f.name}`);
+  const { data: vfiles } = await sb.storage.from("verification-live").list(state.user.id, { limit: 1000 });
+  const vpaths = (vfiles || []).filter(f => f.name).map(f => `${state.user.id}/${f.name}`);
+  if (vpaths.length) await sb.storage.from("verification-live").remove(vpaths);
+  if (paths.length) { const { error } = await sb.storage.from("profile-photos").remove(paths); if (error) throw error; }
+  const { error } = await sb.rpc("delete_my_account_data");
+  if (error) throw error;
+}
+async function deleteAccount() {
+  if (deleteBusy || !state.user) return;
+  const fail = msg => { const e = $("#delete-error"); if (e) e.textContent = tr(msg); };
+  if (hasPasswordLogin()) {
+    const email = state.user.email || "";
+    const current = $("#delete-password")?.value || "";
+    if (!current) return fail("Write your current password.");
+    deleteBusy = true;
+    const btn = document.querySelector('[data-act="delete-confirm"]');
+    if (btn) { btn.disabled = true; btn.textContent = tr("Deleting…"); }
+    const { error: reauthError } = await sb.auth.signInWithPassword({ email, password: current });
+    if (reauthError) {
+      deleteBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = tr("Delete my account"); }
+      return fail(/invalid|credentials/i.test(reauthError.message || "")
+        ? "Current password is wrong." : "Could not check current password.");
+    }
+  } else {
+    deleteBusy = true;
+    const btn = document.querySelector('[data-act="delete-confirm"]');
+    if (btn) { btn.disabled = true; btn.textContent = tr("Deleting…"); }
+  }
+  try {
+    const { data, error } = await sb.functions.invoke("delete-account", { body: { confirm: "DELETE" } });
+    if (!error && data?.deleted) {
+      await sb.auth.signOut().catch(() => {});
+      deleteBusy = false;
+      toast(tr("Account deleted"));
+      return;
+    }
+    if (error && !deleteFunctionMissing(error))
+      throw new Error("edge");
+    // Function not deployed yet: legacy cleanup, honest result.
+    await legacyDeleteAccountData();
+    await sb.auth.signOut().catch(() => {});
+    deleteBusy = false;
+    toast(tr("Profile deleted. Login removal is finishing setup."));
+  } catch {
+    deleteBusy = false;
+    const btn = document.querySelector('[data-act="delete-confirm"]');
+    if (btn) { btn.disabled = false; btn.textContent = tr("Delete my account"); }
+    fail("Could not delete. Try again.");
+  }
+}
+function deleteAccountSheet() {
+  openSheet(`<h3>Delete account?</h3>
+    <p>Your profile, uploaded photos, likes, matches and messages are deleted. This cannot be undone.</p>
+    ${hasPasswordLogin() ? `<label class="field">Current password<input id="delete-password" type="password" autocomplete="current-password" placeholder="Your current password"></label>` : ""}
+    <p class="error" id="delete-error"></p>
+    <button class="btn danger" data-act="delete-confirm">Delete my account</button>
+    <button class="btn ghost" data-act="sheet-close">Keep my account</button>`);
 }
 
 function viewSettings() {
@@ -5084,7 +5181,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v38" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v39" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -5300,24 +5397,8 @@ document.addEventListener("click", async e => {
     "edit-save": () => saveEdit(el),
     "theme": () => { captureFeedback(); localStorage.setItem("chanceV2Theme", el.dataset.value); applyTheme(); render(); },
     "logout": async () => { const {error}=await sb.auth.signOut(); if(error) toast("Could not log out. Try again."); },
-    "delete-account": () => openSheet(`<h3>Delete account?</h3>
-      <p>Your profile, uploaded photos, likes, matches and messages are deleted. This cannot be undone.</p>
-      <button class="btn danger" data-act="delete-confirm">Delete my account</button>
-      <button class="btn ghost" data-act="sheet-close">Keep my account</button>`),
-    "delete-confirm": async () => {
-      try {
-        const { data: files, error: listError } = await sb.storage.from("profile-photos").list(state.user.id, { limit: 1000 });
-        if (listError) throw listError;
-        const paths = (files || []).filter(f => f.name).map(f => `${state.user.id}/${f.name}`);
-        const { data: vfiles } = await sb.storage.from("verification-live").list(state.user.id, { limit: 1000 });
-        const vpaths = (vfiles || []).filter(f => f.name).map(f => `${state.user.id}/${f.name}`);
-        if (vpaths.length) await sb.storage.from("verification-live").remove(vpaths);
-        if (paths.length) { const { error: removeError } = await sb.storage.from("profile-photos").remove(paths); if (removeError) throw removeError; }
-      } catch { return toast("Photos could not be deleted. Try again."); }
-      const { error } = await sb.rpc("delete_my_account_data");
-      if (error) return toast(error.message || "Could not delete.");
-      await sb.auth.signOut(); toast("Account deleted");
-    },
+    "delete-account": () => deleteAccountSheet(),
+    "delete-confirm": () => deleteAccount(),
     "retry": () => retryLoad(),
     "retry-deck": () => loadDeck(),
     "likes-retry": () => loadLikes(),

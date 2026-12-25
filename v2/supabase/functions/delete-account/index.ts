@@ -216,9 +216,27 @@ Deno.serve(async (req: Request) => {
     // they live under match/<id>/<uid>/ and group/<id>/<uid>/.
     // Covering them needs a service-only SQL helper over
     // storage.objects (proposed SQL020) or a periodic sweep.
+    // Voice in chats/groups that deletion destroys for everyone:
+    // match chats (both sides) and owned groups (all members).
+    const { data: myMatchRows } = await admin.from("matches")
+      .select("id").or(`user_a.eq.${uid},user_b.eq.${uid}`);
+    const myMatchIds = (myMatchRows || []).map((m) => m.id);
+    const { data: matchVoice } = myMatchIds.length
+      ? await admin.from("messages").select("audio_path")
+          .in("match_id", myMatchIds).not("audio_path", "is", null)
+      : { data: [] };
+    const { data: ownedGroups } = await admin.from("groups")
+      .select("id").eq("owner_id", uid);
+    const ownedGroupIds = (ownedGroups || []).map((g) => g.id);
+    const { data: ownedGroupVoice } = ownedGroupIds.length
+      ? await admin.from("group_messages").select("audio_path")
+          .in("group_id", ownedGroupIds).not("audio_path", "is", null)
+      : { data: [] };
     const voicePaths = [
       ...(myVoice || []).map((r) => r.audio_path),
       ...(myGroupVoice || []).map((r) => r.audio_path),
+      ...(matchVoice || []).map((r) => r.audio_path),
+      ...(ownedGroupVoice || []).map((r) => r.audio_path),
     ].filter((p): p is string => typeof p === "string" && !!p);
 
     // ---- 2. Push subscriptions first (stop notifications) ----
