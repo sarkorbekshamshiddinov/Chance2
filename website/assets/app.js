@@ -38,6 +38,11 @@
       var open = navLinks.classList.toggle("open");
       menuBtn.setAttribute("aria-expanded", String(open));
     });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && navLinks.classList.contains("open")) {
+        navLinks.classList.remove("open"); menuBtn.setAttribute("aria-expanded", "false"); menuBtn.focus();
+      }
+    });
     navLinks.addEventListener("click", function (e) {
       if (e.target.tagName === "A") {
         navLinks.classList.remove("open");
@@ -78,13 +83,16 @@
     var age = document.getElementById("wlAge").checked;
     var consent = document.getElementById("wlConsent").checked;
     var hp = document.getElementById("wlHp").value;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { show(t("msg_email"), "error"); return; }
-    if (!age) { show(t("msg_age"), "error"); return; }
-    if (!consent) { show(t("msg_consent"), "error"); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { show(t("msg_email"), "error"); document.getElementById("wlEmail").focus(); return; }
+    if (!age) { show(t("msg_age"), "error"); document.getElementById("wlAge").focus(); return; }
+    if (!consent) { show(t("msg_consent"), "error"); document.getElementById("wlConsent").focus(); return; }
     if (hp) { show(t("msg_ok"), "ok"); return; } /* honeypot: silently drop bots */
     submit.disabled = true;
     show(t("msg_sending"), "");
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 12000) : null;
     fetch(SUPABASE_URL + "/rest/v1/rpc/join_waitlist", {
+      signal: ctrl ? ctrl.signal : undefined,
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -107,6 +115,6 @@
       else { show(t("msg_ok"), "ok"); form.reset(); document.getElementById("wlCity").value = "Warsaw"; }
     }).catch(function () {
       show(t("msg_error"), "error");
-    }).finally(function () { submit.disabled = false; });
+    }).finally(function () { if (timer) clearTimeout(timer); submit.disabled = false; });
   });
 })();

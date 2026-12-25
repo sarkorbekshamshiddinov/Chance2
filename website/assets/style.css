@@ -96,7 +96,7 @@ a{color:var(--terra-deep)}
 .pillars{display:grid;grid-template-columns:repeat(3,1fr);gap:1.2rem;margin-top:2rem}
 .pillar{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:1.6rem}
 .pillar p{color:var(--muted);margin:0}
-.num{font-family:"DM Serif Display",Georgia,serif;color:var(--terra);font-size:1.3rem;display:block;margin-bottom:.6rem}
+.num{font-family:"DM Serif Display",Georgia,serif;color:var(--terra-deep);font-size:1.3rem;display:block;margin-bottom:.6rem}
 .steps{list-style:none;margin:2rem 0 0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:1.2rem}
 .steps li{display:flex;gap:.9rem;background:var(--card);border:1px solid var(--line);
   border-radius:var(--radius);padding:1.4rem}
@@ -120,7 +120,7 @@ a{color:var(--terra-deep)}
   background:var(--bg);border:1.5px solid var(--line);border-radius:14px;padding:.85em 1em;min-height:52px}
 .field input:focus{border-color:var(--terra);outline:none;box-shadow:0 0 0 3px var(--peach-soft)}
 .chips{display:flex;flex-wrap:wrap;gap:.6rem}
-.chips label{margin:0;cursor:pointer}
+.chips label{position:relative;margin:0;cursor:pointer}
 .chips input{position:absolute;opacity:0}
 .chips span{display:inline-block;padding:.6em 1.2em;border-radius:999px;border:1.5px solid var(--line);
   background:var(--bg);font-weight:600;min-height:44px}
