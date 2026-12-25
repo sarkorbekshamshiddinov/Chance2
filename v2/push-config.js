@@ -4,5 +4,5 @@
    (see NOTIFICATIONS.md). The VAPID private key is a secret: it lives
    only in Supabase Edge Function secrets, never in this repo. */
 window.CHANCE_PUSH_CONFIG = {
-  vapidPublicKey: "", // <-- paste VAPID public key (base64url) here
+  vapidPublicKey: "BAoqcxtOKStwdhleJRi9M6-FHwXNdgkESlJRd53EWjrgJOsYlYXnvjRzkAewinSfxqunYxr4m2dHQAoWu41mWM4",
 };

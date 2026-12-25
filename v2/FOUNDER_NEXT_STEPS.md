@@ -24,10 +24,9 @@ Full detail: `DELETE_ACCOUNT_SERVER.md`.
 
 ## 3. Closed-app push (15 min)
 Full detail: `NOTIFICATIONS.md`.
-1. Generate VAPID keys on your computer:
-   `npx web-push generate-vapid-keys`
-2. Public key → give to Muse (safe to share) for `push-config.js`.
-   Private key → ONLY Supabase Edge Function secrets, never chat.
+1. DONE 2026-12-25: VAPID pair generated in local browser generator.
+2. DONE: public key live in `push-config.js` (?v=40).
+   Private key → ONLY Supabase Edge Function secrets, never chat. Do not regenerate.
 3. Edge Function secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
    `VAPID_SUBJECT` = `mailto:your@email`, `CHANCE_PUSH_SECRET` =
    long random string you invent.
