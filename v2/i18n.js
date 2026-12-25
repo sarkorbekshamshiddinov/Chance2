@@ -12,6 +12,9 @@
     ["uk", "Українська", "uk-UA"],
   ];
   // [en, pl, uz, ru, uk]
+  // Context keys: "Full [[photo]]" displays as "Full" in English but
+  // translates by context (data-i18n-key in app.js / tr("… [[ctx]]")).
+  // Plain keys must stay unique — no duplicate English rows.
   const ROWS = [
     ["Where connections become", "Gdzie znajomości stają się", "Aloqalar cheksiz bo'ladigan", "Где знакомства становятся", "Де знайомства стають"],
     ["endless.", "nieskończone.", "joy.", "бесконечными.", "безмежними."],
@@ -156,10 +159,10 @@
     ["Swipe", "Swipe", "Swipe", "Swipe", "Swipe"],
     ["Filters", "Filtry", "Filtrlar", "Фильтры", "Фільтри"],
     ["Settings", "Ustawienia", "Sozlamalar", "Настройки", "Налаштування"],
-    ["Finding people nearby…", "Szukamy osób w pobliżu…", "Yaqin atrofdagi odamlar qidirilmoqda…", "Ищем людей рядом…", "Шукаємо людей поруч…"],
+    ["Finding people…", "Szukamy osób…", "Odamlar qidirilmoqda…", "Ищем людей…", "Шукаємо людей…"],
     ["We could not load people", "Nie udało się wczytać osób", "Odamlar yuklanmadi", "Не удалось загрузить людей", "Не вдалося завантажити людей"],
     ["Good things take chance.", "Dobre rzeczy wymagają szansy.", "Yaxshi narsalar imkoniyat talab qiladi.", "Хорошие вещи требуют шанса.", "Добрі речі потребують шансу."],
-    ["You've seen everyone nearby for now. New connections are worth waiting for.", "Widziałeś już wszystkich w pobliżu. Na nowe znajomości warto poczekać.", "Hozircha yaqin atrofdagi hammani ko'rdingiz. Yangi tanishuvlarni kutishga arziydi.", "Вы уже видели всех рядом. Новые знакомства стоят ожидания.", "Ви вже бачили всіх поруч. Нові знайомства варті очікування."],
+    ["You've seen everyone for now. New connections are worth waiting for.", "Widziałeś już wszystkich na razie. Na nowe znajomości warto poczekać.", "Hozircha hammani ko'rdingiz. Yangi tanishuvlarni kutishga arziydi.", "Вы уже видели всех пока что. Новые знакомства стоят ожидания.", "Ви вже бачили всіх поки що. Нові знайомства варті очікування."],
     ["Check Likes", "Zobacz polubienia", "Yoqtirishlarni ko'rish", "Посмотреть лайки", "Подивитися вподобання"],
     ["Refresh", "Odśwież", "Yangilash", "Обновить", "Оновити"],
     ["Change picture", "Zmień zdjęcie", "Suratni almashtirish", "Сменить фото", "Змінити фото"],
@@ -296,6 +299,10 @@
     ["Group deleted", "Grupa usunięta", "Guruh o'chirildi", "Группа удалена", "Групу видалено"],
     ["Say hello", "Przywitaj się", "Salom ayting", "Поздоровайтесь", "Привітайтеся"],
     ["Could not load messages", "Nie udało się wczytać wiadomości", "Xabarlar yuklanmadi", "Не удалось загрузить сообщения", "Не вдалося завантажити повідомлення"],
+    ["Load older messages", "Wczytaj starsze wiadomości", "Eski xabarlarni yuklash", "Загрузить более ранние сообщения", "Завантажити давніші повідомлення"],
+    ["Could not load older messages.", "Nie udało się wczytać starszych wiadomości.", "Eski xabarlar yuklanmadi.", "Не удалось загрузить более ранние сообщения.", "Не вдалося завантажити давніші повідомлення."],
+    ["Loading…", "Wczytywanie…", "Yuklanmoqda…", "Загрузка…", "Завантаження…"],
+    ["Dialog", "Okno", "Oyna", "Диалог", "Діалог"],
     ["Could not load messages.", "Nie udało się wczytać wiadomości.", "Xabarlar yuklanmadi.", "Не удалось загрузить сообщения.", "Не вдалося завантажити повідомлення."],
     ["Message not sent. Try again.", "Wiadomość nie wysłana. Spróbuj ponownie.", "Xabar yuborilmadi. Qayta urining.", "Сообщение не отправлено. Попробуйте снова.", "Повідомлення не надіслано. Спробуйте ще раз."],
     // places
@@ -430,7 +437,6 @@
     ["Complete your profile", "Uzupełnij profil", "Profilingizni to'ldiring", "Заполните профиль", "Заповніть профіль"],
     ["About you", "O Tobie", "Siz haqingizda", "О вас", "Про вас"],
     ["Studies or work", "Studia lub praca", "O'qish yoki ish", "Учёба или работа", "Навчання або робота"],
-    ["Save", "Zapisz", "Saqlash", "Сохранить", "Зберегти"],
     ["Name and city are needed.", "Potrzebne są imię i miasto.", "Ism va shahar kerak.", "Нужны имя и город.", "Потрібні ім'я й місто."],
     ["Choose I am and Looking for.", "Wybierz Jestem i Szukam.", "Men va Qidirayapman ni tanlang.", "Выберите «Я» и «Ищу».", "Виберіть «Я» і «Шукаю»."],
     ["Profile saved", "Profil zapisany", "Profil saqlandi", "Профиль сохранён", "Профіль збережено"],
@@ -438,15 +444,13 @@
     ["people", "osób", "kishi", "человек", "людей"],
     ["You:", "Ty:", "Siz:", "Вы:", "Ви:"],
     // stage 5 edit profile + photos
-    ["About","O mnie","Men haqimda","Обо мне","Про мене"],
     ["Prompts","Pytania","Savollar","Вопросы","Питання"],
     ["Verification","Weryfikacja","Tasdiqlash","Верификация","Верифікація"],
     ["Photos","Zdjęcia","Suratlar","Фото","Фото"],
     ["Face","Twarz","Yuz","Лицо","Обличчя"],
-    ["Full","Cała sylwetka","To'liq bo'y","В полный рост","На повний зріст"],
-    ["Activity","Aktywność","Faoliyat","Активность","Активність"],
+    ["Full [[photo]]","Cała sylwetka","To'liq bo'y","В полный рост","На повний зріст"],
+    ["Activity [[photo]]","Aktywność","Faoliyat","Активность","Активність"],
     ["Friends","Znajomi","Do'stlar","Друзья","Друзі"],
-    ["Travel","Podróże","Sayohat","Путешествия","Подорожі"],
     ["You","Ty","Siz","Вы","Ви"],
     ["Main","Główne","Asosiy","Главное","Головне"],
     ["4–6 best","Najlepiej 4–6","4–6 tasi eng yaxshi","Лучше 4–6","Найкраще 4–6"],
@@ -468,6 +472,8 @@
     ["New main must match verified live photo. Badge pauses until checked.","Nowe główne zdjęcie musi pasować do zweryfikowanego zdjęcia na żywo. Odznaka wstrzyma się do sprawdzenia.","Yangi asosiy surat tasdiqlangan jonli suratga mos bo'lishi kerak. Nishon tekshirilguncha to'xtaydi.","Новое главное фото должно совпадать с проверенным живым фото. Значок приостановится до проверки.","Нове головне фото має збігатися з перевіреним живим фото. Значок призупиниться до перевірки."],
     ["Change anyway","Zmień mimo to","Baribir o'zgartirish","Всё равно изменить","Все одно змінити"],
     ["Keep main","Zostaw główne","Asosiyni qoldirish","Оставить главное","Залишити головне"],
+    ["Delete main photo?","Usunąć główne zdjęcie?","Asosiy surat o'chirilsinmi?","Удалить главное фото?","Видалити головне фото?"],
+    ["Delete anyway","Usuń mimo to","Baribir o'chirish","Всё равно удалить","Все одно видалити"],
     ["Zoom in","Powiększ","Kattalashtirish","Увеличить","Збільшити"],
     ["Use anyway","Użyj mimo to","Baribir ishlatish","Использовать всё равно","Використати все одно"],
     ["Check the photo warning first.","Najpierw sprawdź ostrzeżenie o zdjęciu.","Avval surat ogohlantirishini tekshiring.","Сначала проверьте предупреждение о фото.","Спочатку перевірте попередження про фото."],
@@ -488,7 +494,6 @@
     ["Master's","Magister","Magistr","Магистратура","Магістратура"],
     ["PhD","Doktorat","PhD","Докторантура","Докторантура"],
     ["Other education","Inne wykształcenie","Boshqa ta'lim","Другое образование","Інша освіта"],
-    ["Languages","Języki","Tillar","Языки","Мови"],
     ["Height (cm)","Wzrost (cm)","Bo'y (sm)","Рост (см)","Зріст (см)"],
     ["Height","Wzrost","Bo'y","Рост","Зріст"],
     ["Show height","Pokaż wzrost","Bo'yni ko'rsatish","Показывать рост","Показувати зріст"],
@@ -512,9 +517,8 @@
     ["Summary","Podsumowanie","Xulosa","Кратко","Підсумок"],
     ["A short summary you approve","Krótkie podsumowanie, które zatwierdzasz","Siz tasdiqlaydigan qisqa xulosa","Короткое описание, которое вы одобряете","Короткий опис, який ви схвалюєте"],
     ["Make summary","Utwórz podsumowanie","Xulosa yaratish","Создать описание","Створити опис"],
-    ["Approve","Zatwierdź","Tasdiqlash","Одобрить","Схвалити"],
     ["Hide","Ukryj","Yashirish","Скрыть","Сховати"],
-    ["Hidden","Ukryte","Yashirilgan","Скрыто","Приховано"],
+    ["Hidden [[summary]]","Ukryte","Yashirilgan","Скрыто","Приховано"],
     ["Write a summary first.","Najpierw napisz podsumowanie.","Avval xulosa yozing.","Сначала напишите описание.","Спочатку напишіть опис."],
     ["Summary approved","Podsumowanie zatwierdzone","Xulosa tasdiqlandi","Описание одобрено","Опис схвалено"],
     ["Verified photo ✓","Zweryfikowane zdjęcie ✓","Tasdiqlangan surat ✓","Проверенное фото ✓","Перевірене фото ✓"],
@@ -659,13 +663,12 @@
     ["Write a little more (10+ characters).", "Napisz trochę więcej (10+ znaków).", "Yana biroz yozing (10+ belgi).", "Напишите чуть больше (10+ символов).", "Напишіть трохи більше (10+ символів)."],
     ["Swipe, Likes, chats and groups are paused for this account. You can appeal once, log out, or delete your account.", "Swipe, Polubienia, czaty i grupy są wstrzymane dla tego konta. Możesz odwołać się raz, wylogować lub usunąć konto.", "Bu hisob uchun Swipe, Yoqtirishlar, chatlar va guruhlar to'xtatilgan. Bir marta shikoyat qilishingiz, chiqishingiz yoki hisobni o'chirishingiz mumkin.", "Свайп, лайки, чаты и группы приостановлены для этого аккаунта. Вы можете один раз подать апелляцию, выйти или удалить аккаунт.", "Свайп, вподобання, чати й групи призупинено для цього акаунту. Ви можете один раз подати апеляцію, вийти або видалити акаунт."],
     ["Moderation queue", "Kolejka moderacji", "Moderatsiya navbati", "Очередь модерации", "Черга модерації"],
-    ["Open", "Otwarte", "Ochiq", "Открытые", "Відкриті"],
+    ["Open [[admin]]", "Otwarte", "Ochiq", "Открытые", "Відкриті"],
     ["Reviewing", "W trakcie", "Tekshirilmoqda", "На рассмотрении", "На розгляді"],
     ["Actioned", "Zakończone działaniem", "Chora ko'rilgan", "С действием", "З дією"],
     ["Dismissed", "Odrzucone", "Rad etilgan", "Отклонённые", "Відхилені"],
     ["Appeals", "Odwołania", "Shikoyatlar", "Апелляции", "Апеляції"],
     ["Appeal", "Odwołanie", "Shikoyat", "Апелляция", "Апеляція"],
-    ["Refresh", "Odśwież", "Yangilash", "Обновить", "Оновити"],
     ["Could not load", "Nie udało się wczytać", "Yuklab bo'lmadi", "Не удалось загрузить", "Не вдалося завантажити"],
     ["Could not load the queue.", "Nie udało się wczytać kolejki.", "Navbatni yuklab bo'lmadi.", "Не удалось загрузить очередь.", "Не вдалося завантажити чергу."],
     ["Admin access is not switched on for this account.", "Dostęp administratora nie jest włączony dla tego konta.", "Bu hisob uchun admin kirishi yoqilmagan.", "Доступ администратора не включён для этого аккаунта.", "Доступ адміністратора не ввімкнено для цього акаунту."],
@@ -700,20 +703,19 @@
     ["Overturn", "Uchyl", "Bekor qilish", "Отменить", "Скасувати"],
     ["Uphold appeal?", "Utrzymać decyzję?", "Qarorni qoldirasizmi?", "Оставить решение в силе?", "Залишити рішення чинним?"],
     ["Overturn appeal?", "Uchylić decyzję?", "Qarorni bekor qilasizmi?", "Отменить решение?", "Скасувати рішення?"],
-    ["How long?", "Na jak długo?", "Qancha vaqtga?", "На какой срок?", "На який термін?"],
+    ["How long? [[suspend]]", "Na jak długo?", "Qancha vaqtga?", "На какой срок?", "На який термін?"],
     ["Reason", "Powód", "Sabab", "Причина", "Причина"],
     ["Short, kind, clear", "Krótko, życzliwie, jasno", "Qisqa, muloyim, aniq", "Коротко, доброжелательно, ясно", "Коротко, доброзичливо, ясно"],
     ["Write a short reason.", "Napisz krótki powód.", "Qisqa sabab yozing.", "Напишите короткую причину.", "Напишіть коротку причину."],
-    ["Choose how long.", "Wybierz, na jak długo.", "Qancha vaqtligini tanlang.", "Выберите срок.", "Виберіть термін."],
+    ["Choose how long. [[suspend]]", "Wybierz, na jak długo.", "Qancha vaqtligini tanlang.", "Выберите срок.", "Виберіть термін."],
     ["Confirm", "Potwierdź", "Tasdiqlash", "Подтвердить", "Підтвердити"],
     ["Could not save decision.", "Nie udało się zapisać decyzji.", "Qarorni saqlab bo'lmadi.", "Не удалось сохранить решение.", "Не вдалося зберегти рішення."],
     ["Decision saved", "Decyzja zapisana", "Qaror saqlandi", "Решение сохранено", "Рішення збережено"],
     ["Appeal decided", "Odwołanie rozpatrzone", "Shikoyat ko'rib chiqildi", "Апелляция рассмотрена", "Апеляцію розглянуто"],
-    ["Active", "Aktywne", "Faol", "Активен", "Активний"],
+    ["Active [[account]]", "Aktywne", "Faol", "Активен", "Активний"],
     ["Warned", "Ostrzeżone", "Ogohlantirilgan", "Предупреждён", "Попереджений"],
     ["Suspended", "Zawieszone", "To'xtatilgan", "Приостановлен", "Призупинений"],
     ["Banned", "Zablokowane", "Bloklangan", "Заблокирован", "Заблокований"],
-    ["Member", "Członek", "A'zo", "Участник", "Учасник"],
     ["open", "otwarte", "ochiq", "открыта", "відкрита"],
     ["reviewing", "w trakcie", "tekshirilmoqda", "на рассмотрении", "на розгляді"],
     ["actioned", "zakończone", "chora ko'rilgan", "с действием", "з дією"],
@@ -733,7 +735,6 @@
     ["Action:", "Działanie:", "Chora:", "Действие:", "Дія:"],
     ["Appeal:", "Odwołanie:", "Shikoyat:", "Апелляция:", "Апеляція:"],
     ["days", "dni", "kun", "дней", "днів"],
-    ["3 days", "3 dni", "3 kun", "3 дня", "3 дні"],
     ["assign", "przypisanie", "biriktirish", "назначение", "призначення"],
     ["reactivate", "reaktywacja", "qayta faollashtirish", "восстановление", "відновлення"],
     ["appeal_upheld", "odwołanie utrzymane", "shikoyat qoldirildi", "апелляция отклонена", "апеляцію відхилено"],
@@ -835,8 +836,12 @@
   } catch {}
 
   function t(text) {
-    if (lang === "en" || text == null) return text;
-    const s = String(text);
+    if (text == null) return text;
+    let s = String(text);
+    const ctx = /^(.*) \[\[(.+)\]\]$/.exec(s);
+    if (lang === "en") return ctx ? ctx[1] : text;
+    if (ctx && DICT[lang][s]) return DICT[lang][s];
+    if (ctx) s = ctx[1];
     const dict = DICT[lang];
     if (dict[s]) return dict[s];
     const flat = s.replace(/\s+/g, " ");
@@ -886,7 +891,10 @@
       const raw = node.nodeValue;
       const trimmed = raw.trim();
       if (!trimmed) return;
-      const out = t(trimmed);
+      const keyEl = parent.closest("[data-i18n-key]");
+      const key = keyEl?.dataset.i18nKey || "";
+      const out = key && trimmed === key.replace(/ \[\[.*\]\]$/, "")
+        ? t(key) : t(trimmed);
       if (out !== trimmed) node.nodeValue = raw.replace(trimmed, out);
     });
     root.querySelectorAll("[placeholder],[aria-label],[title]").forEach(el => {

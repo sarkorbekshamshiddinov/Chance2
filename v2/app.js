@@ -118,7 +118,7 @@ const normalizeSearch = v => String(v||"").toLowerCase().normalize("NFD").replac
 const safeJsonSet = key => { try { const v=JSON.parse(localStorage.getItem(key)||"[]"); return new Set(Array.isArray(v)?v:[]); } catch { return new Set(); } };
 let toastTimer = null;
 function toast(msg) {
-  const t = $("#toast"); t.textContent = tr(msg); t.hidden = false;
+  const t = $("#toast"); t.hidden = false; t.textContent = tr(msg);
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
 }
 const LOGO = `<svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><path d="M50 87 C39 78 12 59 12 37 C12 19 25 10 39 15 C45 17 49 22 50 28 C55 15 70 10 82 19 C99 33 86 58 50 87Z" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><path d="M50 50 C42 38 28 36 28 50 C28 64 42 62 50 50 C58 38 72 36 72 50 C72 64 58 62 50 50Z" stroke="#C4664F" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -132,11 +132,12 @@ const state = {
   groups: [], groupsLoading: false, groupsSetupMissing: false, groupsError: "",
   groupDate: "all", groupQuery: "", joinRequests: [],
   groupChat: null, groupMessages: [], groupMembers: [], groupChannel: null,
+  groupHasOlder: false, groupLoadingOlder: false,
   blockedIds: new Set(),
   matchesTab: "chats",     // chats|likes
   deck: [], deckIdx: 0, photoIdx: 0, deckLoading: false, deckError: "",
   matches: [], likes: [], likesLoading: false,
-  chat: null, messages: [], channel: null,
+  chat: null, messages: [], channel: null, chatHasOlder: false, chatLoadingOlder: false,
   filters: (() => { try { const f = JSON.parse(localStorage.getItem("chanceV2Filters3") || "null");
     if (f) return { ageMin: Number.isFinite(f.ageMin)?f.ageMin:null, ageMax: Number.isFinite(f.ageMax)?f.ageMax:null, verified: !!f.verified, interests: Array.isArray(f.interests)?f.interests.filter(x=>INTERESTS.includes(x)):[] }; } catch {}
     return { ageMin: null, ageMax: null, verified: false, interests: [] }; })(),
@@ -155,6 +156,7 @@ const state = {
   verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "", chatDraft: "",
 };
+let historyDepth = 0, lastHistorySig = null, restoringHistory = false;
 function applyTheme() {
   const t = localStorage.getItem("chanceV2Theme") || "light";
   document.documentElement.dataset.theme = t === "light" ? "" : t;
@@ -187,6 +189,7 @@ function resetUserState() {
     tab: "home", groupsTab: "explore", groups: [], groupsLoading: false,
     groupsSetupMissing: false, groupsError: "", groupDate: "all", groupQuery: "",
     joinRequests: [], joinRequestsError: "", groupChat: null, groupMessages: [],
+    groupHasOlder: false, groupLoadingOlder: false, chatHasOlder: false, chatLoadingOlder: false,
     groupMembers: [], groupChannel: null, matchesTab: "chats", deck: [], deckIdx: 0,
     photoIdx: 0, deckLoading: false, deckError: "", matches: [], likes: [],
     likesLoading: false, chat: null, messages: [], channel: null, reg: null,
@@ -215,10 +218,13 @@ function resetUserState() {
 
 function profileComplete(p) {
   if (!p) return false;
-  if (state.migrationMissing) return !!(p.first_name && p.age && p.location);
-  return !!(p.first_name && p.age && p.gender && (p.looking_for||[]).length &&
+  const age = ageFromDob(p.date_of_birth);
+  if (age === null || age < 18 || age > 100) return false;
+  if (state.migrationMissing) return !!(p.first_name && p.location);
+  return !!(p.first_name && p.gender && (p.looking_for||[]).length &&
             p.location && p.intention && (p.interests||[]).length && p.avatar_url);
 }
+const canUseApp = () => !!state.user && profileComplete(state.profile) && !accountRestricted();
 const PROFILE_COLS = "id,first_name,age,location,avatar_url,bio,interests,gender,looking_for,intention,verified,studies_work,headline,education,languages,height_cm,show_height,show_star,prompts,summary_text,summary_visible,snoozed_until";
 const PROFILE_COLS_EDIT = "id,first_name,age,location,avatar_url,bio,interests,gender,looking_for,intention,verified,studies_work,headline,education,languages,height_cm,show_height,show_star,prompts,summary_text,summary_visible";
 const PROFILE_COLS_V2 = "id,first_name,age,location,avatar_url,bio,interests,gender,looking_for,intention,verified,studies_work";
@@ -247,7 +253,11 @@ async function loadProfile() {
     sb.from("profiles").update({ snoozed_until: null }).eq("id", state.user.id).then(() => {}, () => {});
   }
   if (!state.migrationMissing) {
-    const { data: dob } = await sb.rpc("get_my_date_of_birth");
+    const { data: dob, error: dobErr } = await sb.rpc("get_my_date_of_birth");
+    // Transient DOB failure must surface as a load error (retry), never as
+    // a complete profile; a missing RPC leaves DOB unset, so completeness
+    // routes the account back to registration instead of into the app.
+    if (dobErr && !/function|schema cache|does not exist/i.test(dobErr.message || "")) throw dobErr;
     if (dob) state.profile.date_of_birth = dob;
   }
   return state.profile;
@@ -322,6 +332,23 @@ async function hydratePhotos(root) {
   });
   applyAmbient(root);
 }
+async function resolvePhotoUrl(value) {
+  const path = photoPath(value);
+  if (!path) return value || "";
+  const hit = signedPhotoCache.get(path);
+  if (hit && hit.exp > Date.now() + 60000) return hit.url;
+  try {
+    const { data, error } = await sb.storage.from("profile-photos").createSignedUrl(path, 3600);
+    if (error) throw error;
+    if (data?.signedUrl) {
+      signedPhotoCache.set(path, { url: data.signedUrl, exp: Date.now() + 3600000 });
+      return data.signedUrl;
+    }
+  } catch {
+    if (typeof value === "string" && /^https?:\/\//i.test(value)) return value;
+  }
+  return "";
+}
 function thumb(p, cls="thumb") {
   const url = photosOf(p)[0];
   return `<span class="${cls}"><span class="thumb-initials">${esc(initials(p?.first_name))}</span>${photoImg(url)}</span>`;
@@ -367,11 +394,11 @@ async function onSession(session, event) {
     }
   } catch (e) {
     state.loadError = e.message || "Could not load your profile.";
-    state.view = "app";
+    state.view = "load-error"; state.settingsPanel = false;
   }
   render();
-  if (state.view === "app" && !accountRestricted()) { loadDeck(); loadMatches(); loadLikes(); loadGroups(); }
-  if (state.user && profileComplete(state.profile) && !accountRestricted()) startNotifyChannel();
+  if (state.view === "app" && canUseApp()) { loadDeck(); loadMatches(); loadLikes(); loadGroups(); }
+  if (canUseApp()) { startNotifyChannel(); consumePushHash(); }
 }
 if (sb) sb.auth.onAuthStateChange((event, session) => { if (booted) onSession(session, event); });
 (async () => {
@@ -387,10 +414,25 @@ if (sb) sb.auth.onAuthStateChange((event, session) => { if (booted) onSession(se
   booted = true;
   if (error) {
     state.loadError = error.message || "Could not load your session.";
-    state.view = "app"; render(); return;
+    state.view = "load-error"; render(); return;
   }
   onSession(data.session, "INITIAL");
 })();
+
+function viewLoadError() {
+  return `<main class="screen"><div class="empty" style="padding-top:30dvh">
+    <div class="big">Something broke</div><p class="note">${esc(state.loadError || "Could not load your profile.")}</p>
+    <button class="btn primary small" data-act="retry">Try again</button></div></main>`;
+}
+async function retryLoad() {
+  state.loadError = ""; state.view = "boot"; render();
+  const { data, error } = await sb.auth.getSession();
+  if (error) {
+    state.loadError = error.message || "Could not load your session.";
+    state.view = "load-error"; render(); return;
+  }
+  onSession(data.session, "RETRY");
+}
 
 /* ---------------- signed-out views ---------------- */
 function viewWelcome() {
@@ -900,7 +942,9 @@ async function photoWarnings(img, file, target) {
 async function croppedBlob() {
   const c = state.crop; if (!c) return null;
   const img = await new Promise((res, rej) => {
-    const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = c.url;
+    const i = new Image();
+    if (/^https?:\/\//i.test(c.url)) i.crossOrigin = "anonymous";
+    i.onload = () => res(i); i.onerror = rej; i.src = c.url;
   });
   const W = 900, H = 1200, wrap = $("#crop-wrap");
   const wrapW = wrap ? wrap.clientWidth : 300, wrapH = wrap ? wrap.clientHeight : 400;
@@ -943,6 +987,7 @@ async function uploadPhoto() {
 async function finishRegistration(btn) {
   const r = state.reg, err = $("#r-error");
   btn.disabled = true; btn.textContent = tr("Saving…");
+  let committed = false;
   try {
     const avatar = await uploadPhoto();
     const fields = {
@@ -960,13 +1005,16 @@ async function finishRegistration(btn) {
       }
       throw error;
     }
+    committed = true;
     if (state.crop?.url) URL.revokeObjectURL(state.crop.url);
     state.crop = null; state.uploadedPath = "";
-    await loadProfile();
+    r.photoUrl = avatar;
+    try { await loadProfile(); }
+    catch { state.profile = { ...fields }; }
     state.view = "app"; state.tab = "home"; render();
-    loadDeck(); loadMatches(); loadLikes(); loadGroups();
+    loadDeck(); loadMatches(); loadLikes(); loadGroups(); startNotifyChannel(); consumePushHash();
   } catch (e) {
-    await cleanupUploaded();
+    if (!committed) await cleanupUploaded();
     err.textContent = e.message || "Could not save. Try again.";
     btn.disabled = false; btn.textContent = tr("Create profile");
   }
@@ -1005,7 +1053,7 @@ const skeletonCards = (count=4) => `<div class="skeleton-grid" aria-hidden="true
 
 /* ---------------- Swipe ---------------- */
 async function loadDeck() {
-  if (!state.user) return;
+  if (!canUseApp()) return;
   if (state.deckLoading) { state.deckReloadQueued = true; return; }
   state.deckLoading = true; state.deckError = "";
   if (state.tab === "home" && state.view === "app") render();
@@ -1038,14 +1086,14 @@ function viewSwipe() {
       </span></div>`;
   if (state.deckLoading) return `<main class="swipe-wrap swipe-empty-wrap">${top}
     <div class="swipe-empty"><div class="skeleton-profile" aria-hidden="true"><span></span><i></i><i class="short"></i></div>
-    <div class="big">Finding people nearby…</div></div></main>`;
+    <div class="big">Finding people…</div></div></main>`;
   if (state.deckError) return `<main class="swipe-wrap swipe-empty-wrap">${top}
     <div class="swipe-empty">${emptyIllustration()}<div class="big">We could not load people</div>
     <p class="note">Check your connection and try again.</p>
     <button class="btn primary empty-primary" data-act="retry-deck">Try again</button></div></main>`;
   if (!p) return `<main class="swipe-wrap swipe-empty-wrap">${setupBanner()}${top}
     <div class="swipe-empty">${emptyIllustration()}<div class="big">Good things take chance.</div>
-    <p class="note">You've seen everyone nearby for now. New connections are worth waiting for.</p>
+    <p class="note">You've seen everyone for now. New connections are worth waiting for.</p>
     ${snoozeActive() ? `<p class="note">You are snoozed. Chats and groups still work.</p>
       <button class="btn ghost empty-primary" data-act="snooze-wake">Wake up now</button>`
       : ""}
@@ -1145,7 +1193,7 @@ const hiddenGroups = () => {
   catch { return new Set(); }
 };
 async function loadGroups() {
-  if (!state.user) return;
+  if (!canUseApp()) return;
   if (state.groupsLoading) return state.groupsLoadPromise.then(() => loadGroups());
   state.groupsLoading = true;
   state.groupsLoadPromise = (async () => {
@@ -1371,18 +1419,39 @@ async function openGroupChat(g) {
   if (state.groupChannel && sb) { sb.removeChannel(state.groupChannel); state.groupChannel=null; }
   cleanupVoice(); state.chatDraft = ""; state.groupChat = g; state.view = "group-chat";
   state.groupMessages = []; state.groupMembers = [];
+  state.groupHasOlder = false; state.groupLoadingOlder = false; state.groupChatError = "";
   render();
-  const cleared = Number(localStorage.getItem("chanceV2GroupCleared:" + g.id) || 0);
-  const hiddenMsgs = safeJsonSet("chanceV2HiddenGroupMsgs");
-  const [{ data: msgs, error: msgErr }, { data: members }] = await Promise.all([
-    selectGroupMessages(g.id),
+  let subscribedOnce = false;
+  const channel = sb.channel("chance-v2-group-" + g.id)
+    .on("postgres_changes",
+      { event: "INSERT", schema: "public", table: "group_messages", filter: `group_id=eq.${g.id}` },
+      payload => {
+        if (payload.new.group_id === g.id && state.groupChat?.id === g.id
+            && !state.blockedIds.has(payload.new.sender_id)) {
+          state.groupMessages = mergeMsgs(state.groupMessages, [payload.new]);
+          if (state.view === "group-chat") render();
+        }
+      })
+    .on("postgres_changes",
+      { event: "DELETE", schema: "public", table: "group_messages", filter: `group_id=eq.${g.id}` },
+      payload => {
+        state.groupMessages = state.groupMessages.filter(m => m.id !== payload.old.id);
+        if (state.view === "group-chat") render();
+      });
+  state.groupChannel = channel;
+  channel.subscribe(status => {
+    if (state.groupChannel !== channel) return;
+    if (status === "SUBSCRIBED") {
+      if (subscribedOnce || state.groupChatError) resyncGroup(g);
+      subscribedOnce = true;
+    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") resyncGroup(g);
+  });
+  const [, { data: members }] = await Promise.all([
+    resyncGroup(g, true),
     sb.from("group_members").select("user_id,role,status")
       .eq("group_id", g.id).eq("status", "joined"),
   ]);
   if (state.groupChat !== g || state.view !== "group-chat") return;
-  state.groupChatError = msgErr ? (msgErr.message || "Could not load messages.") : "";
-  state.groupMessages = [...(msgs || [])].reverse().filter(m =>
-    new Date(m.created_at).getTime() > cleared && !hiddenMsgs.has(m.id));
   if (members?.length) {
     const cols = state.migrationMissing ? PROFILE_COLS_OLD : PROFILE_COLS;
     const { data: people } = await sb.from("profiles").select(cols)
@@ -1392,25 +1461,6 @@ async function openGroupChat(g) {
       .filter(m => m.person);
   }
   render(); scrollChat();
-  if (state.groupChannel) sb.removeChannel(state.groupChannel);
-  state.groupChannel = sb.channel("chance-v2-group-" + g.id)
-    .on("postgres_changes",
-      { event: "INSERT", schema: "public", table: "group_messages", filter: `group_id=eq.${g.id}` },
-      payload => {
-        if (payload.new.group_id === g.id && state.groupChat?.id === g.id
-            && !state.groupMessages.some(m => m.id === payload.new.id)
-            && !state.blockedIds.has(payload.new.sender_id)) {
-          state.groupMessages.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
-          state.groupMessages.push(payload.new);
-          if (state.view === "group-chat") render();
-        }
-      })
-    .on("postgres_changes",
-      { event: "DELETE", schema: "public", table: "group_messages", filter: `group_id=eq.${g.id}` },
-      payload => {
-        state.groupMessages = state.groupMessages.filter(m => m.id !== payload.old.id);
-        if (state.view === "group-chat") render();
-      }).subscribe();
 }
 function groupMemberName(id) {
   if (id === state.user.id) return "You";
@@ -1458,7 +1508,7 @@ function viewGroupChat() {
     </header>
     <div class="chat-msgs" id="chat-msgs">
       ${state.groupChatError ? `<div class="empty"><div class="big">Could not load messages</div><p class="note">${esc(state.groupChatError)}</p></div>`
-        : msgs.length ? msgsHtml : `<div class="empty"><div class="big">Say hello</div></div>`}
+        : msgs.length || state.groupHasOlder ? loadOlderHtml(true) + msgsHtml : `<div class="empty"><div class="big">Say hello</div></div>`}
     </div>
     ${ended ? `<div class="composer ended-composer"><p class="note" style="flex:1">This group ended.</p></div>`
     : composerHtml(true)}</main>`;
@@ -1634,7 +1684,7 @@ async function sendPlaceToGroup(groupId, name) {
 
 /* ---------------- Matches / Likes ---------------- */
 async function loadMatches() {
-  if (!state.user) return;
+  if (!canUseApp()) return;
   const uid = state.user.id; state.matchesLoading = true;
   const { data: rows, error } = await sb.from("matches")
     .select("id,user_a,user_b,created_at")
@@ -1689,7 +1739,7 @@ async function loadMatches() {
   if (state.view === "app" && state.tab === "matches") render();
 }
 async function loadLikes() {
-  if (!state.user || state.migrationMissing) { state.likes = []; return; }
+  if (!canUseApp() || state.migrationMissing) { state.likes = []; return; }
   state.likesLoading = true;
   const { data, error } = await sb.rpc("get_likes_received", { p_limit: 50 });
   state.likesLoading = false;
@@ -1784,21 +1834,151 @@ const MSG_COLS = "id,match_id,sender_id,body,message_type,audio_path,duration_se
 const MSG_COLS_OLD = "id,match_id,sender_id,body,created_at";
 const GROUP_MSG_COLS = "id,group_id,sender_id,kind,body,place_name,place_kind,place_area,place_vibe,audio_path,duration_seconds,created_at";
 const GROUP_MSG_COLS_OLD = "id,group_id,sender_id,kind,body,place_name,place_kind,place_area,place_vibe,created_at";
-async function selectMessages(ids) {
-  let res = await sb.from("messages").select(MSG_COLS)
-    .in("match_id", ids).order("created_at", { ascending: false }).limit(500);
+const MSG_PAGE = 100;
+const mergeMsgs = (existing, incoming) => {
+  const byId = new Map((existing || []).map(m => [m.id, m]));
+  (incoming || []).forEach(m => { if (m?.id) byId.set(m.id, m); });
+  return [...byId.values()].sort((a, b) =>
+    String(a.created_at).localeCompare(String(b.created_at)) ||
+    String(a.id).localeCompare(String(b.id)));
+};
+const beforeFilter = m =>
+  `created_at.lt."${m.created_at}",and(created_at.eq."${m.created_at}",id.lt.${m.id})`;
+async function selectMessages(ids, before = null) {
+  const run = cols => {
+    let q = sb.from("messages").select(cols).in("match_id", ids)
+      .order("created_at", { ascending: false }).order("id", { ascending: false });
+    if (before) q = q.or(beforeFilter(before));
+    return q.limit(MSG_PAGE + 1);
+  };
+  let res = await run(MSG_COLS);
   if (res.error && /column|schema cache/i.test(res.error.message || ""))
-    res = await sb.from("messages").select(MSG_COLS_OLD)
-      .in("match_id", ids).order("created_at", { ascending: false }).limit(500);
+    res = await run(MSG_COLS_OLD);
+  if (!res.error && res.data) {
+    res.hasOlder = res.data.length > MSG_PAGE;
+    res.data = res.data.slice(0, MSG_PAGE);
+  }
   return res;
 }
-async function selectGroupMessages(groupId) {
-  let res = await sb.from("group_messages").select(GROUP_MSG_COLS)
-    .eq("group_id", groupId).order("created_at", { ascending: false }).limit(300);
+async function selectGroupMessages(groupId, before = null) {
+  const run = cols => {
+    let q = sb.from("group_messages").select(cols).eq("group_id", groupId)
+      .order("created_at", { ascending: false }).order("id", { ascending: false });
+    if (before) q = q.or(beforeFilter(before));
+    return q.limit(MSG_PAGE + 1);
+  };
+  let res = await run(GROUP_MSG_COLS);
   if (res.error && /column|schema cache/i.test(res.error.message || ""))
-    res = await sb.from("group_messages").select(GROUP_MSG_COLS_OLD)
-      .eq("group_id", groupId).order("created_at", { ascending: false }).limit(300);
+    res = await run(GROUP_MSG_COLS_OLD);
+  if (!res.error && res.data) {
+    res.hasOlder = res.data.length > MSG_PAGE;
+    res.data = res.data.slice(0, MSG_PAGE);
+  }
   return res;
+}
+const loadOlderHtml = isGroup => {
+  const has = isGroup ? state.groupHasOlder : state.chatHasOlder;
+  const loading = isGroup ? state.groupLoadingOlder : state.chatLoadingOlder;
+  if (!has) return "";
+  return `<button class="btn ghost small chat-load-older" data-act="${isGroup ? "group" : "chat"}-load-older" ${loading ? "disabled" : ""}>${loading ? "Loading…" : "Load older messages"}</button>`;
+};
+let chatResyncState = { id: null, busy: false, queued: false };
+async function resyncChat(chatRef, initial = false) {
+  if (!chatRef || state.chat !== chatRef) return;
+  if (chatResyncState.busy && chatResyncState.id === chatRef.matchId) {
+    chatResyncState.queued = true; return;
+  }
+  chatResyncState = { id: chatRef.matchId, busy: true, queued: false };
+  try {
+    const ids = chatRef.matchIds || [chatRef.matchId];
+    const { data, error, hasOlder } = await selectMessages(ids);
+    if (state.chat !== chatRef) return;
+    if (error) {
+      if (initial) state.chatError = error.message || "Could not load messages.";
+    } else {
+      state.chatError = "";
+      const hidden = safeJsonSet("chanceV2HiddenMsgs");
+      state.messages = mergeMsgs(state.messages, (data || []).filter(m => !hidden.has(m.id)));
+      state.chatHasOlder = initial ? !!hasOlder : (state.chatHasOlder || !!hasOlder);
+    }
+    if (state.view === "chat" && state.chat === chatRef) render();
+  } finally {
+    const queued = chatResyncState.queued;
+    chatResyncState = { id: null, busy: false, queued: false };
+    if (queued && state.chat === chatRef) resyncChat(chatRef);
+  }
+}
+async function loadOlderChat() {
+  const chatRef = state.chat, oldest = state.messages[0];
+  if (!chatRef || state.chatLoadingOlder || !state.chatHasOlder) return;
+  if (!oldest) { state.chatHasOlder = false; return; }
+  const el = $("#chat-msgs");
+  const oldHeight = el?.scrollHeight || 0, oldTop = el?.scrollTop || 0;
+  state.chatLoadingOlder = true; render();
+  const ids = chatRef.matchIds || [chatRef.matchId];
+  const { data, error, hasOlder } = await selectMessages(ids, oldest);
+  state.chatLoadingOlder = false;
+  if (state.chat !== chatRef) return;
+  if (error) { render(); return toast("Could not load older messages."); }
+  const hidden = safeJsonSet("chanceV2HiddenMsgs");
+  state.messages = mergeMsgs(state.messages, (data || []).filter(m => !hidden.has(m.id)));
+  state.chatHasOlder = !!hasOlder;
+  render();
+  const next = $("#chat-msgs");
+  if (next && oldHeight) next.scrollTop = oldTop + (next.scrollHeight - oldHeight);
+}
+let groupResyncState = { id: null, busy: false, queued: false };
+const groupMsgVisible = (m, cleared, hiddenMsgs) =>
+  new Date(m.created_at).getTime() > cleared && !hiddenMsgs.has(m.id);
+async function resyncGroup(g, initial = false) {
+  if (!g || state.groupChat !== g) return;
+  if (groupResyncState.busy && groupResyncState.id === g.id) {
+    groupResyncState.queued = true; return;
+  }
+  groupResyncState = { id: g.id, busy: true, queued: false };
+  try {
+    const { data, error, hasOlder } = await selectGroupMessages(g.id);
+    if (state.groupChat !== g) return;
+    if (error) {
+      if (initial) state.groupChatError = error.message || "Could not load messages.";
+    } else {
+      state.groupChatError = "";
+      const cleared = Number(localStorage.getItem("chanceV2GroupCleared:" + g.id) || 0);
+      const hiddenMsgs = safeJsonSet("chanceV2HiddenGroupMsgs");
+      state.groupMessages = mergeMsgs(state.groupMessages,
+        (data || []).filter(m => groupMsgVisible(m, cleared, hiddenMsgs)));
+      const rawOldest = (data || [])[(data || []).length - 1];
+      const more = !!hasOlder && !(rawOldest && new Date(rawOldest.created_at).getTime() <= cleared);
+      state.groupHasOlder = initial ? more : (state.groupHasOlder || more);
+    }
+    if (state.view === "group-chat" && state.groupChat === g) render();
+  } finally {
+    const queued = groupResyncState.queued;
+    groupResyncState = { id: null, busy: false, queued: false };
+    if (queued && state.groupChat === g) resyncGroup(g);
+  }
+}
+async function loadOlderGroup() {
+  const g = state.groupChat, oldest = state.groupMessages[0];
+  if (!g || state.groupLoadingOlder || !state.groupHasOlder) return;
+  if (!oldest) { state.groupHasOlder = false; return; }
+  const el = $("#chat-msgs");
+  const oldHeight = el?.scrollHeight || 0, oldTop = el?.scrollTop || 0;
+  state.groupLoadingOlder = true; render();
+  const { data, error, hasOlder } = await selectGroupMessages(g.id, oldest);
+  state.groupLoadingOlder = false;
+  if (state.groupChat !== g) return;
+  if (error) { render(); return toast("Could not load older messages."); }
+  const cleared = Number(localStorage.getItem("chanceV2GroupCleared:" + g.id) || 0);
+  const hiddenMsgs = safeJsonSet("chanceV2HiddenGroupMsgs");
+  state.groupMessages = mergeMsgs(state.groupMessages,
+    (data || []).filter(m => groupMsgVisible(m, cleared, hiddenMsgs)));
+  const rawOldest = (data || [])[(data || []).length - 1];
+  state.groupHasOlder = !!hasOlder &&
+    !(rawOldest && new Date(rawOldest.created_at).getTime() <= cleared);
+  render();
+  const next = $("#chat-msgs");
+  if (next && oldHeight) next.scrollTop = oldTop + (next.scrollHeight - oldHeight);
 }
 const MIC_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
 const fmtVoiceTime = sec => {
@@ -2154,26 +2334,19 @@ async function openChat(matchId) {
   if (state.channel && sb) { sb.removeChannel(state.channel); state.channel=null; }
   state.sheetMatch = null;
   cleanupVoice(); state.chatDraft = ""; state.chat = match; state.view = "chat"; state.messages = []; state.chatError = "";
+  state.chatHasOlder = false; state.chatLoadingOlder = false;
   localStorage.setItem("chanceV2Seen:" + match.matchId, String(Date.now()));
   render();
   const chatRef = state.chat;
   const ids = chatRef.matchIds || [chatRef.matchId];
-  const hidden = safeJsonSet("chanceV2HiddenMsgs");
-  const { data, error } = await selectMessages(ids);
-  if (state.chat !== chatRef || state.view !== "chat") return;
-  if (error) state.chatError = error.message || "Could not load messages.";
-  else state.messages = [...(data || [])].reverse().filter(m => !hidden.has(m.id));
-  render(); scrollChat();
-  if (state.channel) sb.removeChannel(state.channel);
-  state.channel = sb.channel("chance-v2-" + chatRef.matchId)
+  let subscribedOnce = false;
+  const channel = sb.channel("chance-v2-" + chatRef.matchId)
     .on("postgres_changes",
       { event: "INSERT", schema: "public", table: "messages",
         filter: `match_id=in.(${ids.join(",")})` },
       payload => {
-        if (ids.includes(payload.new.match_id) && state.chat === chatRef
-            && !state.messages.some(m => m.id === payload.new.id)) {
-          state.messages.push(payload.new);
-          state.messages.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+        if (ids.includes(payload.new.match_id) && state.chat === chatRef) {
+          state.messages = mergeMsgs(state.messages, [payload.new]);
           try{localStorage.setItem("chanceV2Seen:"+chatRef.matchId,String(new Date(payload.new.created_at).getTime()));}catch{}
           if (state.view === "chat" && state.chat === chatRef) render();
         }
@@ -2183,7 +2356,18 @@ async function openChat(matchId) {
       payload => {
         state.messages = state.messages.filter(m => m.id !== payload.old.id);
         if (state.view === "chat" && state.chat === chatRef) render();
-      }).subscribe();
+      });
+  state.channel = channel;
+  channel.subscribe(status => {
+    if (state.channel !== channel) return;
+    if (status === "SUBSCRIBED") {
+      if (subscribedOnce || state.chatError) resyncChat(chatRef);
+      subscribedOnce = true;
+    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") resyncChat(chatRef);
+  });
+  await resyncChat(chatRef, true);
+  if (state.chat !== chatRef || state.view !== "chat") return;
+  render(); scrollChat();
 }
 function scrollChat() {
   const el = $("#chat-msgs"); if (el) el.scrollTop = el.scrollHeight;
@@ -2213,7 +2397,7 @@ function viewChat() {
     </header>
     <div class="chat-msgs" id="chat-msgs">
       ${state.chatError ? `<div class="empty"><div class="big">Could not load messages</div><p class="note">${esc(state.chatError)}</p></div>`
-        : state.messages.length ? msgsHtml : `<div class="empty"><div class="big">Say hello</div></div>`}
+        : state.messages.length || state.chatHasOlder ? loadOlderHtml(false) + msgsHtml : `<div class="empty"><div class="big">Say hello</div></div>`}
     </div>
     ${composerHtml(false)}</main>`;
 }
@@ -2311,6 +2495,11 @@ const REPORT_REASON_LABELS = { spam: "Spam or scam", harassment: "Harassment",
   underage: "Underage", other: "Other" };
 const ACCOUNT_STATUS_LABELS = { active: "Active", warned: "Warned",
   suspended: "Suspended", banned: "Banned" };
+const accountStatusHtml = status => {
+  const label = ACCOUNT_STATUS_LABELS[status] || status || "Active";
+  return label === "Active"
+    ? `<span data-i18n-key="Active [[account]]">Active</span>` : esc(label);
+};
 function appealHtml() {
   const a = state.accountStatus || {};
   if (a.appeal_status === "pending")
@@ -2391,7 +2580,7 @@ function moderationEvidenceHtml(item) {
       ${moderationPersonHtml(profile, "Reported person")}
       ${profile.bio ? `<p data-user-content>${esc(profile.bio)}</p>` : ""}
       ${(profile.interests || []).length ? `<div class="chips">${profile.interests.map(i => `<span class="chip on">${esc(i)}</span>`).join("")}</div>` : ""}
-      <p class="note" style="text-align:left">${profile.verified ? "Verified photo ✓ · " : ""}Account: ${esc(ACCOUNT_STATUS_LABELS[profile.account_status] || profile.account_status || "Active")}</p>
+      <p class="note" style="text-align:left">${profile.verified ? "Verified photo ✓ · " : ""}Account: ${accountStatusHtml(profile.account_status)}</p>
     </div>` : ""}
     ${messages.length ? `<div class="admin-messages">${messages.map(m => `
       <div class="admin-message"><b data-user-content>${esc(m.sender_name || "Member")}</b>
@@ -2414,7 +2603,7 @@ function adminReportCard(item) {
       <div><span class="row-sub">Reporter</span>${moderationPersonHtml(item.reporter, "Reporter")}</div>
     </div>
     ${item.details ? `<p data-user-content>${esc(item.details)}</p>` : ""}
-    <p class="note" style="text-align:left">Account: ${esc(ACCOUNT_STATUS_LABELS[item.target_status] || item.target_status || "—")}${item.assignee ? ` · Assigned: <span data-user-content>${esc(item.assignee.first_name || "")}</span>` : ""}${item.action_taken ? ` · Action: ${esc(item.action_taken)}` : ""}${item.appeal_status ? ` · Appeal: ${esc(item.appeal_status)}` : ""}</p>
+    <p class="note" style="text-align:left">Account: ${item.target_status ? accountStatusHtml(item.target_status) : "—"}${item.assignee ? ` · Assigned: <span data-user-content>${esc(item.assignee.first_name || "")}</span>` : ""}${item.action_taken ? ` · Action: ${esc(item.action_taken)}` : ""}${item.appeal_status ? ` · Appeal: ${esc(item.appeal_status)}` : ""}</p>
     ${moderationEvidenceHtml(item)}
     ${open ? `<div class="admin-actions">
       ${assignedToMe
@@ -2432,7 +2621,7 @@ function adminAppealCard(item) {
   const action = item.action || {};
   return `<article class="card admin-card">
     <div class="admin-card-head"><b>Appeal</b><span class="tag">${esc(item.status)}</span></div>
-    <p class="note" style="text-align:left">${esc(moderationDate(item.created_at))} · ${esc(action.action || "")}${action.duration_days ? ` · ${esc(action.duration_days)} days` : ""} · Account: ${esc(ACCOUNT_STATUS_LABELS[item.target_status] || item.target_status || "—")}</p>
+    <p class="note" style="text-align:left">${esc(moderationDate(item.created_at))} · ${esc(action.action || "")}${action.duration_days ? ` · ${esc(action.duration_days)} days` : ""} · Account: ${item.target_status ? accountStatusHtml(item.target_status) : "—"}</p>
     ${moderationPersonHtml(item.user, "Member")}
     ${action.reason ? `<p class="note" style="text-align:left">Reason: <span data-user-content>${esc(action.reason)}</span></p>` : ""}
     <p data-user-content>${esc(item.message)}</p>
@@ -2447,7 +2636,7 @@ function viewAdmin() {
     <div class="empty"><div class="big">Admin</div>
     <p class="note">Admin access is not switched on for this account.</p>
     <button class="btn primary small" data-act="admin-back">Back</button></div></main>`;
-  const tab = (value, label) => `<button data-act="admin-tab" data-value="${value}"
+  const tab = (value, label) => `<button data-act="admin-tab" data-value="${value}"${label === "Open" ? ' data-i18n-key="Open [[admin]]"' : ""}
     class="${state.adminTab === value ? "on" : ""}" ${state.adminTab === value ? 'aria-current="page"' : ""}>${label}</button>`;
   const items = state.adminTab === "appeals" ? state.adminAppeals : state.adminQueue;
   return `<main class="screen settings-screen admin-screen">
@@ -2474,7 +2663,7 @@ function moderationDecisionSheet() {
   const days = [1,3,7,30].map(n => `<button type="button" class="chip${d.duration === n ? " on" : ""}"
     data-act="admin-duration" data-value="${n}" aria-pressed="${d.duration === n}">${n === 1 ? "1 day" : n === 7 ? "1 week" : n === 30 ? "1 month" : `${n} days`}</button>`).join("");
   openSheet(`<h3>${title}</h3>
-    ${!isAppeal && d.action === "suspend" ? `<div class="group-label">How long?</div><div class="chips snooze-choices">${days}</div>` : ""}
+    ${!isAppeal && d.action === "suspend" ? `<div class="group-label" data-i18n-key="How long? [[suspend]]">How long?</div><div class="chips snooze-choices">${days}</div>` : ""}
     <label class="field">Reason<textarea id="admin-reason" maxlength="500"
       placeholder="Short, kind, clear">${esc(d.reason || "")}</textarea></label>
     <p class="error" id="admin-decision-error"></p>
@@ -2516,45 +2705,73 @@ function showNotifyToast(category, title, body, target, id) {
   root.appendChild(el);
   while (root.children.length > 3) root.firstElementChild.remove();
   setTimeout(() => el.remove(), 6500);
-  browserNotify(category, title, body, target);
+  browserNotify(category, title, body, target, id);
 }
-async function browserNotify(category, title, body, target) {
+async function browserNotify(category, title, body, target, id) {
   // System notification only when tab hidden + permission explicitly granted.
   if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
   try {
     const reg = await navigator.serviceWorker?.ready;
     if (reg?.showNotification) await reg.showNotification(title, {
       body, icon: "icon.svg", badge: "icon.svg",
-      tag: "chance-" + category, data: { url: "./#" + target } });
+      tag: "chance-" + category,
+      data: { url: "./#" + target + (id ? "/" + encodeURIComponent(id) : "") } });
   } catch {}
 }
-function openNotifyTarget(target, id) {
+async function openNotifyTarget(target, id) {
   document.querySelectorAll(".notify-toast").forEach(x => x.remove());
   state.settingsPanel = false; state.settingsSection = null;
   if (target === "chat" && id) {
-    const m = state.matches.find(x => x.matchId === id || (x.matchIds || []).includes(id));
     state.notifyDots.matches = false;
+    let m = state.matches.find(x => x.matchId === id || (x.matchIds || []).includes(id));
+    if (!m) { await loadMatches();
+      m = state.matches.find(x => x.matchId === id || (x.matchIds || []).includes(id)); }
     if (m) return openChat(m);
-    state.view = "app"; state.tab = "matches"; state.matchesTab = "chats"; render(); loadMatches(); return;
+    state.view = "app"; state.tab = "matches"; state.matchesTab = "chats"; render(); return;
   }
   if (target === "group" && id) {
     state.notifyDots.groups = false;
-    const g = state.groups.find(x => x.id === id);
+    let g = state.groups.find(x => x.id === id);
+    if (!g) { await loadGroups(); g = state.groups.find(x => x.id === id); }
     if (g && g.my_status === "joined") return openGroupChat(g);
-    state.view = "app"; state.tab = "groups"; state.groupsTab = "mine"; render(); loadGroups(); return;
+    state.view = "app"; state.tab = "groups"; state.groupsTab = "mine"; render(); return;
   }
   if (target === "likes") { state.notifyDots.likes = false; state.view = "app"; state.tab = "matches"; state.matchesTab = "likes"; render(); loadLikes(); return; }
   if (target === "groups") { state.notifyDots.groups = false; state.view = "app"; state.tab = "groups"; state.groupsTab = "mine"; render(); loadGroups(); return; }
   state.notifyDots.matches = false; state.view = "app"; state.tab = "matches"; state.matchesTab = "chats"; render(); loadMatches(); loadLikes();
 }
+/* Push / system-notification deep links: #chat/<matchId>, #group/<groupId>,
+   #likes, #groups, #matches (also #/chat/<id> and #chat?id=<id>).
+   Auth hashes (recovery / access_token) are never treated as targets. */
+function parsePushHash() {
+  const raw = (location.hash || "").replace(/^#\/?/, "");
+  if (!raw || /type=recovery|access_token=|refresh_token=/.test(raw)) return null;
+  const [path, query] = raw.split("?");
+  const parts = path.split("/").filter(Boolean);
+  const target = parts[0];
+  if (!["chat", "group", "likes", "groups", "matches", "chats"].includes(target)) return null;
+  let id = parts[1] ? decodeURIComponent(parts[1]) : "";
+  if (!id && query) id = new URLSearchParams(query).get("id") || "";
+  return { target: target === "chats" ? "matches" : target, id };
+}
+function consumePushHash() {
+  const link = parsePushHash();
+  if (!link || !canUseApp()) return false;
+  history.replaceState(history.state, "", location.pathname + location.search);
+  openNotifyTarget(link.target, link.id);
+  return true;
+}
+window.addEventListener("hashchange", () => { consumePushHash(); });
 function personName(id) {
   return state.matches.find(m => m.person?.id === id)?.person?.first_name
     || state.likes.find(p => p.id === id)?.first_name || "";
 }
+let notifyRestartTimer = null;
 function startNotifyChannel() {
   if (!sb || !state.user || state.notifyChannel) return;
   const uid = state.user.id;
-  state.notifyChannel = sb.channel("chance-v2-notify-" + uid)
+  let subscribedOnce = false;
+  const channel = sb.channel("chance-v2-notify-" + uid)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, ({ new: m }) => {
       if (!m || m.sender_id === uid || state.blockedIds.has(m.sender_id)) return;
       if (state.view === "chat" && (state.chat?.matchIds || [state.chat?.matchId]).includes(m.match_id)) return;
@@ -2609,14 +2826,48 @@ function startNotifyChannel() {
       showNotifyToast("groups", tr("New join request"),
         g ? tr("Someone wants to join {name}.").replace("{name}", g.name) : tr("Open My groups."), "groups", "");
       if (state.view === "app") render();
-    })
-    .subscribe();
+    });
+  state.notifyChannel = channel;
+  channel.subscribe(status => {
+    if (state.notifyChannel !== channel) return;
+    if (status === "SUBSCRIBED") {
+      if (subscribedOnce) { loadMatches(); loadLikes(); loadGroups(); }
+      subscribedOnce = true;
+    } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+      state.notifyChannel = null;
+      if (sb) sb.removeChannel(channel);
+      clearTimeout(notifyRestartTimer);
+      notifyRestartTimer = setTimeout(() => {
+        if (canUseApp() && !state.notifyChannel) startNotifyChannel();
+      }, 3000);
+    }
+  });
 }
 function stopNotifyChannel() {
+  clearTimeout(notifyRestartTimer); notifyRestartTimer = null;
   if (state.notifyChannel && sb) sb.removeChannel(state.notifyChannel);
   state.notifyChannel = null;
   document.querySelectorAll(".notify-toast").forEach(x => x.remove());
 }
+/* Realtime catch-up when the tab/app returns or the network comes back:
+   socket events missed while hidden/offline are refetched, and a dead
+   notify channel is restarted instead of staying dead behind its guard. */
+let lastRealtimeResyncAt = 0;
+function resyncRealtime() {
+  if (!canUseApp()) return;
+  const now = Date.now();
+  if (now - lastRealtimeResyncAt < 4000) return;
+  lastRealtimeResyncAt = now;
+  if (!state.notifyChannel) startNotifyChannel();
+  if (state.view === "chat" && state.chat) resyncChat(state.chat);
+  if (state.view === "group-chat" && state.groupChat) resyncGroup(state.groupChat);
+  loadMatches(); loadLikes();
+  if (state.tab === "groups" || state.view === "group-chat") loadGroups();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") resyncRealtime();
+});
+window.addEventListener("online", resyncRealtime);
 /* PWA + Web Push */
 const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent || "");
 const isInstalled = () => window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -3047,7 +3298,7 @@ function photoAtSlot(slot) {
 }
 function editChapterDone(chapter) {
   const p = state.profile || {}, d = editState.draft || {};
-  if (chapter === "basics") return !!(d.first_name && d.location && (state.myPhotos.length || p.avatar_url));
+  if (chapter === "basics") return !!(d.first_name && d.location && ageFromDob(d.date_of_birth) !== null && (state.myPhotos.length || p.avatar_url));
   if (chapter === "looking") return !!(editState.e_intention && (editState.e_looking||[]).length);
   if (chapter === "interests") return (editState.e_interests||[]).length > 0;
   if (chapter === "about") return !!(d.headline || d.bio || d.studies_work || d.education || (editState.e_languages||[]).length || d.height_cm);
@@ -3063,9 +3314,9 @@ function photosGridHtml() {
       const ph = photoAtSlot(slot);
       return ph
         ? `<button type="button" class="photo-slot filled" data-act="photo-menu" data-slot="${slot}" aria-label="${label} photo">
-            ${photoImg(ph.storage_path || ph.url)}<span>${label}${slot === 0 ? " · Main" : ""}</span></button>`
+            ${photoImg(ph.storage_path || ph.url)}<span${["Full","Activity"].includes(label) ? ` data-i18n-key="${label} [[photo]]"` : ""}>${label}${slot === 0 ? " · Main" : ""}</span></button>`
         : `<button type="button" class="photo-slot" data-act="photo-add" data-slot="${slot}" aria-label="Add ${label} photo">
-            <b>＋</b><span>${label}</span></button>`;
+            <b>＋</b><span${["Full","Activity"].includes(label) ? ` data-i18n-key="${label} [[photo]]"` : ""}>${label}</span></button>`;
     }).join("")}</div>
     <input id="r-photo" type="file" accept="image/*,.heic,.heif,.avif,.gif,.bmp,.tif,.tiff,.jfif,.jxl,.svg" class="file-hidden" aria-label="Choose photo">`;
 }
@@ -3255,7 +3506,7 @@ function viewEdit() {
       <div class="crop-actions">
         <button class="btn ghost small" data-act="summary-generate">Make summary</button>
         <button class="btn ghost small" data-act="summary-approve">Approve</button>
-        <button class="btn ghost small" data-act="summary-hide">${d.summary_visible ? "Hide" : "Hidden"}</button>
+        <button class="btn ghost small" data-act="summary-hide"${d.summary_visible ? "" : ' data-i18n-key="Hidden [[summary]]"'}>${d.summary_visible ? "Hide" : "Hidden"}</button>
       </div>`;
   } else {
     title = "Verification";
@@ -3342,7 +3593,7 @@ async function saveCropPhoto(btn) {
 function photoMenuSheet(slot) {
   const ph = photoAtSlot(slot); if (!ph) return;
   editState.photoSlot = slot;
-  openSheet(`<h3>${PHOTO_SLOTS[slot]}${slot === 0 ? " · Main" : ""}</h3>
+  openSheet(`<h3${["Full","Activity"].includes(PHOTO_SLOTS[slot]) ? ` data-i18n-key="${PHOTO_SLOTS[slot]} [[photo]]"` : ""}>${PHOTO_SLOTS[slot]}${slot === 0 ? " · Main" : ""}</h3>
     ${slot !== 0 ? `<button class="menu-row" data-act="photo-make-main" data-slot="${slot}">Make main</button>` : ""}
     <button class="menu-row" data-act="photo-recrop" data-slot="${slot}">Re-crop</button>
     <button class="menu-row" data-act="photo-replace" data-slot="${slot}">Replace</button>
@@ -3351,11 +3602,12 @@ function photoMenuSheet(slot) {
     <button class="menu-row danger" data-act="photo-delete" data-slot="${slot}">Delete photo</button>
     <button class="btn ghost" data-act="sheet-close">Cancel</button>`);
 }
-function confirmVerifiedMain(nextAct, slot) {
-  if (!state.profile?.verified || slot !== 0) return false;
-  openSheet(`<h3>Change main photo?</h3>
+function confirmVerifiedMain(nextAct, slot, dir = null) {
+  if (!state.profile?.verified) return false;
+  const deleting = nextAct === "photo-delete";
+  openSheet(`<h3>${deleting ? "Delete main photo?" : "Change main photo?"}</h3>
     <p>New main must match verified live photo. Badge pauses until checked.</p>
-    <button class="btn primary" data-act="${nextAct}" data-slot="${slot}" data-confirmed="1">Change anyway</button>
+    <button class="btn ${deleting ? "danger" : "primary"}" data-act="${nextAct}" data-slot="${slot}"${dir !== null ? ` data-dir="${dir}"` : ""} data-confirmed="1">${deleting ? "Delete anyway" : "Change anyway"}</button>
     <button class="btn ghost" data-act="sheet-close">Keep main</button>`);
   return true;
 }
@@ -3373,12 +3625,11 @@ async function saveEdit(btn) {
     interests: editState.e_interests ?? interestsOf(p),
     studies_work: d.studies_work.trim() || null,
   };
-  if (d.date_of_birth) {
-    if (d.date_of_birth === "invalid" || age === null) return err.textContent = "Write your date of birth as dd/mm/yyyy.";
-    if (age < 18) return err.textContent = "Chance is 18+ only.";
-    if (age > 100) return err.textContent = "Check your date of birth.";
-    fields.date_of_birth = d.date_of_birth; fields.age = age;
-  }
+  if (!d.date_of_birth || d.date_of_birth === "invalid" || age === null)
+    return err.textContent = "Write your date of birth as dd/mm/yyyy.";
+  if (age < 18) return err.textContent = "Chance is 18+ only.";
+  if (age > 100) return err.textContent = "Check your date of birth.";
+  fields.date_of_birth = d.date_of_birth; fields.age = age;
   if (!fields.first_name || !fields.location) return err.textContent = "Name and city are needed.";
   if (!fields.gender || !(fields.looking_for||[]).length) return err.textContent = "Choose I am and Looking for.";
   if (!fields.intention) return err.textContent = "Choose what you are looking for.";
@@ -3410,18 +3661,63 @@ async function saveEdit(btn) {
   }
 }
 /* ---------------- Sheets ---------------- */
+let sheetReturnFocus = null, settingsReturnFocus = null, settingsWasOpen = false;
+function focusDescriptor(el) {
+  if (!el || el === document.body) return null;
+  return { el, act: el.dataset?.act || "", id: el.dataset?.id || "",
+    slot: el.dataset?.slot || "", name: el.dataset?.name || "",
+    value: el.dataset?.value || "", tab: el.dataset?.tab || "" };
+}
+function rememberFocus() {
+  const el = document.activeElement;
+  if (!el || el.closest?.("#sheet-root,.settings-panel")) return null;
+  return focusDescriptor(el);
+}
+function restoreFocus(desc) {
+  if (!desc) return;
+  setTimeout(() => {
+    let target = desc.el?.isConnected ? desc.el : null;
+    if (!target && desc.act) {
+      target = [...document.querySelectorAll(`[data-act="${desc.act}"]`)].find(el =>
+        (el.dataset.id || "") === desc.id && (el.dataset.slot || "") === desc.slot &&
+        (el.dataset.name || "") === desc.name && (el.dataset.value || "") === desc.value &&
+        (el.dataset.tab || "") === desc.tab);
+    }
+    target?.focus?.({ preventScroll: true });
+  }, 0);
+}
+const focusableIn = root => root ? [...root.querySelectorAll(
+  'button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')]
+  .filter(el => el.getClientRects().length) : [];
 function openSheet(html) {
+  const root = $("#sheet-root");
+  if (!root.innerHTML) sheetReturnFocus = rememberFocus();
   document.body.classList.add("sheet-open");
-  $("#sheet-root").innerHTML = `<div class="sheet-back" data-act="sheet-back">
-    <div class="sheet${html.includes("sheet-foot") ? " has-foot" : ""}" role="dialog" aria-modal="true"><div class="sheet-scroll">${html}</div></div></div>`;
-  translateUi($("#sheet-root"));
-  hydratePhotos($("#sheet-root"));
+  root.innerHTML = `<div class="sheet-back" data-act="sheet-back">
+    <div class="sheet${html.includes("sheet-foot") ? " has-foot" : ""}" role="dialog" aria-modal="true" tabindex="-1"><div class="sheet-scroll">${html}</div></div></div>`;
+  const sheet = root.querySelector(".sheet");
+  const title = sheet.querySelector("h3");
+  if (title) { title.id = "sheet-title"; sheet.setAttribute("aria-labelledby", "sheet-title"); }
+  else sheet.setAttribute("aria-label", "Dialog");
+  translateUi(root);
+  hydratePhotos(root);
+  syncHistory();
+  const first = focusableIn(sheet)[0];
+  (first || sheet).focus({ preventScroll: true });
 }
 function closeSheet() {
+  const wasOpen = !!$("#sheet-root").innerHTML;
   $("#sheet-root").innerHTML = "";
   document.body.classList.remove("sheet-open");
   state.sheetMatch = null;
   state.placeTarget = null;
+  if (wasOpen) restoreFocus(sheetReturnFocus);
+  sheetReturnFocus = null;
+}
+function closeSheetFromUser() {
+  if (historyDepth > 0 && history.state?.chance && lastHistorySig?.sheet
+      && $("#sheet-root").innerHTML) history.back();
+  else closeSheet();
 }
 function profileSheet(p, actions="", photoIdx=0) {
   if (!p) return;
@@ -3975,8 +4271,119 @@ function bookDragEnd(e, cancelled) {
 document.addEventListener("pointerup", e => bookDragEnd(e, false), { passive: true });
 document.addEventListener("pointercancel", e => bookDragEnd(e, true), { passive: true });
 
+/* ---------------- history (LOG-34) ----------------
+   One entry per view/tab/chat/sheet/panel signature. Auth and load-error
+   views replace instead of pushing, so Back never returns to login.
+   Closing a sheet/panel replaces its entry; Back from an open sheet or
+   panel pops that entry and closes it. */
+function historySignature() {
+  return {
+    view: state.view, tab: state.tab, groupsTab: state.groupsTab,
+    matchesTab: state.matchesTab,
+    chatId: state.view === "chat" ? state.chat?.matchId || null : null,
+    groupId: state.view === "group-chat" ? state.groupChat?.id || null : null,
+    editChapter: state.view === "edit" ? state.editChapter : null,
+    panel: !!state.settingsPanel,
+    sheet: !!$("#sheet-root")?.innerHTML,
+  };
+}
+const HISTORY_REPLACE_VIEWS = ["boot","welcome","login","signup","forgot",
+  "check-email","recovery","register","load-error","restricted"];
+function syncHistory() {
+  if (restoringHistory) return;
+  const sig = historySignature();
+  if (lastHistorySig && JSON.stringify(sig) === JSON.stringify(lastHistorySig)) return;
+  const onlyOverlayClosed = lastHistorySig &&
+    ["view","tab","groupsTab","matchesTab","chatId","groupId","editChapter"]
+      .every(k => sig[k] === lastHistorySig[k]) &&
+    sig.panel <= lastHistorySig.panel && sig.sheet <= lastHistorySig.sheet;
+  const replace = !lastHistorySig || onlyOverlayClosed ||
+    HISTORY_REPLACE_VIEWS.includes(sig.view) ||
+    HISTORY_REPLACE_VIEWS.includes(lastHistorySig.view);
+  if (!lastHistorySig && history.state?.chance)
+    historyDepth = history.state.depth || 0;
+  if (!replace) historyDepth++;
+  history[replace ? "replaceState" : "pushState"](
+    { chance: true, depth: historyDepth, sig }, "",
+    location.pathname + location.search + location.hash);
+  lastHistorySig = sig;
+}
+function goBackInApp(fallback) {
+  if (historyDepth > 0 && history.state?.chance) { history.back(); return true; }
+  fallback(); return false;
+}
+window.addEventListener("popstate", e => {
+  const sig = e.state?.sig;
+  if (!e.state?.chance || !sig) return;
+  if (!HISTORY_REPLACE_VIEWS.includes(sig.view) &&
+      (!state.user || accountRestricted() ||
+       (state.profile && !profileComplete(state.profile)))) {
+    // Logged out / incomplete: never restore an app shell from history.
+    closeSheet(); state.settingsPanel = false; state.settingsSection = null;
+    if (accountRestricted()) state.view = "restricted";
+    else if (state.user && state.profile) startRegistration();
+    else state.view = "welcome";
+    lastHistorySig = null; historyDepth = e.state.depth || 0;
+    render(); return;
+  }
+  restoringHistory = true;
+  historyDepth = e.state.depth || 0;
+  lastHistorySig = sig;
+  if (!sig.sheet && $("#sheet-root").innerHTML) closeSheet();
+  state.settingsPanel = !!sig.panel;
+  if (!sig.panel) state.settingsSection = null;
+  if (sig.view !== "chat" && state.channel && sb) {
+    sb.removeChannel(state.channel); state.channel = null;
+  }
+  if (sig.view !== "group-chat" && state.groupChannel && sb) {
+    sb.removeChannel(state.groupChannel); state.groupChannel = null;
+  }
+  if (sig.view !== "chat" && sig.view !== "group-chat") cleanupVoice();
+  if (sig.view !== "edit" && state.view === "edit") {
+    cleanupVerification();
+    if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
+    state.crop = null;
+  }
+  state.view = sig.view; state.tab = sig.tab;
+  state.groupsTab = sig.groupsTab; state.matchesTab = sig.matchesTab;
+  state.editChapter = sig.editChapter;
+  restoringHistory = false;
+  if (sig.view === "chat" && sig.chatId) {
+    if (state.chat?.matchId === sig.chatId) { render(); return; }
+    const m = state.matches.find(x => x.matchId === sig.chatId);
+    if (m) { openChat(m); return; }
+    loadMatches().then(() => {
+      const fresh = state.matches.find(x => x.matchId === sig.chatId);
+      if (fresh) openChat(fresh);
+      else { state.view = "app"; state.tab = "matches"; render(); }
+    });
+    render(); return;
+  }
+  if (sig.view === "group-chat" && sig.groupId) {
+    if (state.groupChat?.id === sig.groupId) { render(); return; }
+    const g = state.groups.find(x => x.id === sig.groupId && x.my_status === "joined");
+    if (g) { openGroupChat(g); return; }
+    loadGroups().then(() => {
+      const fresh = state.groups.find(x => x.id === sig.groupId && x.my_status === "joined");
+      if (fresh) openGroupChat(fresh);
+      else { state.view = "app"; state.tab = "groups"; render(); }
+    });
+    render(); return;
+  }
+  render();
+  if (sig.view === "app" && sig.tab === "groups") loadGroups();
+  if (sig.view === "app" && sig.tab === "matches") { loadMatches(); loadLikes(); }
+  if (sig.view === "admin") loadModerationQueue();
+  if (sig.view === "edit" && !state.myPhotosLoaded) loadMyPhotos();
+});
+
 /* ---------------- render + events ---------------- */
 function render() {
+  const panelOpening = state.settingsPanel && !settingsWasOpen;
+  if (panelOpening) settingsReturnFocus = rememberFocus();
+  const panelFocusDesc = settingsWasOpen && state.settingsPanel &&
+    document.activeElement?.closest?.(".settings-panel")
+    ? focusDescriptor(document.activeElement) : null;
   document.body.classList.toggle("chat-open", state.view === "chat" || state.view === "group-chat");
   if (state.view === "chat" || state.view === "group-chat") setViewportHeight();
   const draftEl = $("#chat-input");
@@ -3992,7 +4399,7 @@ function render() {
   const views = {
     welcome: viewWelcome, login: viewLogin, signup: viewSignup, forgot: viewForgot,
     "check-email": viewCheckEmail, recovery: viewRecovery, register: viewRegister,
-    app: viewApp, chat: viewChat, "group-chat": viewGroupChat,
+    app: viewApp, chat: viewChat, "group-chat": viewGroupChat, "load-error": viewLoadError,
     settings: viewSettings, edit: viewEdit, admin: viewAdmin, restricted: viewRestricted,
   };
   app.innerHTML = (views[state.view] || viewWelcome)() + settingsPanelHtml();
@@ -4029,6 +4436,10 @@ function render() {
     }
   }
   const newMsgs = $("#chat-msgs");
+  if (newMsgs) newMsgs.onscroll = () => {
+    if (newMsgs.scrollTop < 80)
+      state.view === "group-chat" ? loadOlderGroup() : loadOlderChat();
+  };
   if (newMsgs && chatScroll) {
     newMsgs.scrollTop = chatScroll.nearBottom ? newMsgs.scrollHeight : chatScroll.top;
   }
@@ -4067,6 +4478,14 @@ function render() {
   const vc = $("#verify-consent"); if (vc) vc.onchange = () => { state.verification.consent = vc.checked; render(); };
   bindSearch("group-search", v => { state.groupQuery = v; });
   bindSearch("place-search", v => { state.placeQuery = v; });
+  const panelEl = $(".settings-panel");
+  if (panelEl && panelOpening)
+    (panelEl.querySelector('[data-act="settings-close"]') || focusableIn(panelEl)[0])
+      ?.focus({ preventScroll: true });
+  else if (panelEl && panelFocusDesc) restoreFocus(panelFocusDesc);
+  else if (!panelEl && settingsWasOpen) restoreFocus(settingsReturnFocus);
+  settingsWasOpen = !!panelEl;
+  syncHistory();
   scheduleHint();
 }
 /* Errors set via textContent after render: translate those nodes only. */
@@ -4186,7 +4605,7 @@ document.addEventListener("click", async e => {
       state.groupMembers = state.groupMembers.filter(m => m.user_id !== el.dataset.id);
       groupInfoSheet(); toast("Member removed");
     },
-    "group-chat-back": () => { cleanupVoice(); if (state.groupChannel && sb) { sb.removeChannel(state.groupChannel); state.groupChannel=null; } state.view = "app"; state.tab = "groups"; render(); loadGroups(); },
+    "group-chat-back": () => goBackInApp(() => { cleanupVoice(); if (state.groupChannel && sb) { sb.removeChannel(state.groupChannel); state.groupChannel=null; } state.view = "app"; state.tab = "groups"; render(); loadGroups(); }),
     "group-info": () => groupInfoSheet(),
     "group-member": () => { const m = state.groupMembers.find(x => x.user_id === el.dataset.id); if (m) profileSheet(m.person); },
     "group-chat-menu": () => groupMenuSheet(state.groupChat, true),
@@ -4272,8 +4691,12 @@ document.addEventListener("click", async e => {
     },
     "matches-tab": () => { state.matchesTab = el.dataset.tab; if (state.matchesTab === "likes") state.notifyDots.likes = false; else state.notifyDots.matches = false; render(); loadLikes(); },
     "open-settings": () => { state.settingsPanel = true; render(); },
-    "settings-close": () => { captureFeedback(); state.settingsPanel = false; state.settingsSection = null; render(); },
-    "settings-panel-back": () => { if (e.target === el) { captureFeedback(); state.settingsPanel = false; state.settingsSection = null; render(); } },
+    "settings-close": () => { captureFeedback();
+      if (historyDepth > 0 && history.state?.chance && lastHistorySig?.panel) history.back();
+      else { state.settingsPanel = false; state.settingsSection = null; render(); } },
+    "settings-panel-back": () => { if (e.target === el) { captureFeedback();
+      if (historyDepth > 0 && history.state?.chance && lastHistorySig?.panel) history.back();
+      else { state.settingsPanel = false; state.settingsSection = null; render(); } } },
     "settings-section": () => { captureFeedback();
       state.settingsSection = state.settingsSection === el.dataset.value ? null : el.dataset.value; render(); },
     "notify-toggle": () => { const prefs = notifyPrefs(); prefs[el.dataset.value] = !prefs[el.dataset.value];
@@ -4292,7 +4715,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v29" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v30" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -4302,7 +4725,7 @@ document.addEventListener("click", async e => {
       state.view = "settings"; render(); },
     "admin-open": () => { captureFeedback(); state.settingsPanel = false;
       state.settingsSection = null; state.view = "admin"; render(); loadModerationQueue(); },
-    "admin-back": () => { state.view = "app"; state.settingsPanel = true; render(); },
+    "admin-back": () => goBackInApp(() => { state.view = "app"; state.settingsPanel = true; render(); }),
     "admin-tab": () => { state.adminTab = el.dataset.value; render(); loadModerationQueue(); },
     "admin-refresh": () => loadModerationQueue(),
     "admin-assign": async () => {
@@ -4339,7 +4762,7 @@ document.addEventListener("click", async e => {
       const err = $("#admin-decision-error");
       if (reason.length < 3) { if (err) err.textContent = "Write a short reason."; return; }
       if (d.kind === "report" && d.action === "suspend" && !d.duration) {
-        if (err) err.textContent = "Choose how long."; return;
+        if (err) err.textContent = tr("Choose how long. [[suspend]]"); return;
       }
       const { error } = d.kind === "appeal"
         ? await sb.rpc("decide_moderation_appeal", {
@@ -4397,7 +4820,8 @@ document.addEventListener("click", async e => {
       setTimeout(() => $("#pw-current")?.focus(), 60); },
     "pw-cancel": () => { state.pwOpen = false; render(); },
     "pw-save": () => changePassword(),
-    "settings-back": () => { state.pwOpen = false; state.view = "app"; state.settingsPanel = true; render(); },
+    "settings-back": () => { state.pwOpen = false;
+      goBackInApp(() => { state.view = "app"; state.settingsPanel = true; render(); }); },
     "settings-back2": () => { cleanupVerification();
       if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
       state.crop = null; state.editChapter = null;
@@ -4412,7 +4836,9 @@ document.addEventListener("click", async e => {
       initEdit(); state.view = "edit"; render(); loadMyPhotos();
     },
     "edit-chapter": () => { captureEditFields(); state.editChapter = el.dataset.value; render(); },
-    "edit-chapters": () => { captureEditFields(); cleanupVerification();
+    "edit-chapters": () => { captureEditFields();
+      if (state.editChapter && goBackInApp(() => {})) return;
+      cleanupVerification();
       if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
       state.crop = null; state.editChapter = null; render(); },
     "edit-toggle": () => { captureEditFields();
@@ -4438,18 +4864,20 @@ document.addEventListener("click", async e => {
       $("#r-photo")?.click(); },
     "photo-menu": () => { captureEditFields(); photoMenuSheet(Number(el.dataset.slot)); },
     "photo-replace": () => { const slot = Number(el.dataset.slot);
-      if (!el.dataset.confirmed && confirmVerifiedMain("photo-replace", slot)) return;
+      if (slot === 0 && !el.dataset.confirmed && confirmVerifiedMain("photo-replace", slot)) return;
       closeSheet(); editState.photoSlot = slot;
       state.crop = { target: { slot, replaceId: photoAtSlot(slot)?.id || null } };
       render(); setTimeout(() => $("#r-photo")?.click(), 30); },
     "photo-recrop": async () => { const slot = Number(el.dataset.slot), ph = photoAtSlot(slot);
       if (!ph) return;
-      if (!el.dataset.confirmed && confirmVerifiedMain("photo-recrop", slot)) return;
+      if (slot === 0 && !el.dataset.confirmed && confirmVerifiedMain("photo-recrop", slot)) return;
       closeSheet();
       try {
+        const src = await resolvePhotoUrl(ph.storage_path || ph.url);
+        if (!src) throw new Error("no signed url");
         const img = await new Promise((res, rej) => { const i = new Image();
-          i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = rej; i.src = ph.url; });
-        state.crop = { file: null, url: ph.url, zoom: 1, x: 0, y: 0,
+          i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = rej; i.src = src; });
+        state.crop = { file: null, url: src, zoom: 1, x: 0, y: 0,
           natW: img.naturalWidth, natH: img.naturalHeight,
           target: { slot, replaceId: ph.id }, warnings: [], warningsOk: true };
         render();
@@ -4466,7 +4894,8 @@ document.addEventListener("click", async e => {
     "photo-move": async () => { const slot = Number(el.dataset.slot), dir = Number(el.dataset.dir);
       const ph = photoAtSlot(slot), other = photoAtSlot(slot + dir);
       if (!ph?.id || !other?.id) return;
-      if (slot + dir === 0 && !el.dataset.confirmed && confirmVerifiedMain("photo-move", 0)) return;
+      if ((slot === 0 || slot + dir === 0) && !el.dataset.confirmed
+          && confirmVerifiedMain("photo-move", slot, dir)) return;
       try {
         ph.slot = slot + dir; ph.position = slot + dir;
         other.slot = slot; other.position = slot;
@@ -4475,6 +4904,7 @@ document.addEventListener("click", async e => {
     "photo-delete": async () => { const slot = Number(el.dataset.slot), ph = photoAtSlot(slot);
       if (!ph) return;
       if (state.myPhotos.length <= 1) return toast("Keep at least one photo.");
+      if (slot === 0 && !el.dataset.confirmed && confirmVerifiedMain("photo-delete", slot)) return;
       try {
         if (ph.id) { const { error } = await sb.from("profile_photos").delete().eq("id", ph.id);
           if (error) throw error; }
@@ -4518,7 +4948,7 @@ document.addEventListener("click", async e => {
       if (error) return toast(error.message || "Could not delete.");
       await sb.auth.signOut(); toast("Account deleted");
     },
-    "retry": () => onSession({ user: state.user }, "RETRY"),
+    "retry": () => retryLoad(),
     "retry-deck": () => loadDeck(),
     "likes-retry": () => loadLikes(),
     "matches-retry": () => loadMatches(),
@@ -4584,7 +5014,9 @@ document.addEventListener("click", async e => {
       render();
     },
     "open-chat": () => openChat(el.dataset.id),
-    "chat-back": () => { cleanupVoice(); if (state.channel && sb) { sb.removeChannel(state.channel); state.channel=null; } state.view = "app"; state.tab = "matches"; render(); loadMatches(); },
+    "chat-load-older": () => loadOlderChat(),
+    "group-load-older": () => loadOlderGroup(),
+    "chat-back": () => goBackInApp(() => { cleanupVoice(); if (state.channel && sb) { sb.removeChannel(state.channel); state.channel=null; } state.view = "app"; state.tab = "matches"; render(); loadMatches(); }),
     "chat-profile": () => profileSheet(state.chat.person),
     "chat-menu": () => chatMenuSheet(),
     "chat-delete": () => openSheet(`<h3>Delete chat?</h3>
@@ -4695,13 +5127,13 @@ document.addEventListener("click", async e => {
       if (window.ChanceI18n) window.ChanceI18n.setLang(el.dataset.value);
       closeSheet(); render(); toast("Language saved");
     },
-    "sheet-close": () => closeSheet(),
-    "sheet-back": () => closeSheet(),
+    "sheet-close": () => closeSheetFromUser(),
+    "sheet-back": () => closeSheetFromUser(),
   };
   if (!actions[act] || el.disabled) return;
   const guarded = new Set([
     "login","signup","forgot","recovery-save","group-join","group-create",
-    "request-approve","request-decline","group-place-send","place-send-group",
+    "request-approve","request-decline","group-place-send",
     "place-send-confirm","chat-place-send","group-leave-confirm","group-delete-confirm",
     "group-report","group-msg-delete","group-msg-report","group-cancel-request",
     "group-remove-member","logout","delete-confirm","edit-save",
@@ -4723,8 +5155,30 @@ document.addEventListener("click", async e => {
 });
 
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") { closeSheet();
-    if (state.settingsPanel) { state.settingsPanel = false; state.settingsSection = null; render(); } }
+  if (e.key === "Tab") {
+    const root = $("#sheet-root .sheet") ||
+      (state.settingsPanel ? $(".settings-panel") : null);
+    if (root) {
+      const items = focusableIn(root);
+      if (!items.length) { e.preventDefault(); root.focus?.(); return; }
+      const first = items[0], last = items[items.length - 1];
+      if (!root.contains(document.activeElement)) {
+        e.preventDefault(); (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault(); first.focus();
+      }
+    }
+  }
+  if (e.key === "Escape") {
+    if ($("#sheet-root").innerHTML) closeSheetFromUser();
+    else if (state.settingsPanel) {
+      captureFeedback();
+      if (historyDepth > 0 && history.state?.chance && lastHistorySig?.panel) history.back();
+      else { state.settingsPanel = false; state.settingsSection = null; render(); }
+    }
+  }
   if (e.key === "Enter" && ["login","signup","forgot","recovery"].includes(state.view)
       && e.target.tagName === "INPUT") {
     e.preventDefault();
