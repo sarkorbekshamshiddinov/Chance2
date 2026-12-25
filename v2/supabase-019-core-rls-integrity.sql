@@ -6,7 +6,8 @@
 --
 -- RUN ORDER (all in Supabase SQL Editor, one file at a time):
 --   SQL011 -> SQL015 -> SQL016 -> SQL018 (+ admin bootstrap)
---   -> frontend photo-order/replace RPC change (see below)
+--   -> frontend v32 photo-RPC + blocked-list change (live
+--      2026-12-25, falls back gracefully before this file)
 --   -> SQL019 (this file) -> two-account direct-API tests.
 -- Re-running SQL019 is intended to be idempotent. Re-running an
 -- OLDER file after 019 can silently regress it (003 re-grants
@@ -23,19 +24,18 @@
 -- public/anon/authenticated, then grants only the columns
 -- the v29 frontend actually uses (checked against app.js).
 --
--- FRONTEND PREREQUISITES / KNOWN BREAKS IF RUN AS-IS ON v29:
---  1. Unique (user_id, slot) breaks v29 Replace-photo
---     (insert new row in occupied slot, then delete old),
---     Make-main and Move (syncPhotoOrder swaps slots in
---     separate requests). Use chance_replace_my_photo() and
---     chance_reorder_my_photos() added below first.
---     The 6-photo cap trigger likewise blocks insert-first
---     replace when already at 6; replace RPC updates in place.
---  2. Blocked-people list: direct profile select is now
---     own/matched/shared-group/join-request-admin only, so a
---     blocked person's name/avatar no longer load direct.
---     v29 falls back to "Blocked person" (unblock still
---     works). Proper fix: a minimal get_blocked_profiles RPC.
+-- FRONTEND PREREQUISITES (done in v32, live before this file):
+--  1. Replace / Make-main / Move / Delete-renumber call
+--     chance_replace_my_photo() / chance_reorder_my_photos()
+--     below, falling back to the legacy per-row path ONLY
+--     when PostgREST reports the function missing (PGRST202,
+--     i.e. this file has not run yet). Unique (user_id, slot)
+--     and the 6-cap therefore no longer break photo actions.
+--  2. Blocked-people list calls get_blocked_profiles()
+--     below (own blocked only, id/name/age/avatar), falling
+--     back pre-019 to direct select, then to names already
+--     loaded on the device, then "Blocked person". Unblock
+--     works in every state.
 --  3. Legacy profiles with date_of_birth NULL get age=NULL
 --     here and drop out of Discover/Likes/like eligibility
 --     until DOB is set (Edit Profile). Founder decision:
@@ -1186,6 +1186,28 @@ revoke all on function public.chance_replace_my_photo(uuid, text)
 grant execute on function public.chance_replace_my_photo(uuid, text)
   to authenticated;
 
+-- Blocked-people list (v32): direct profile select cannot see
+-- blocked people (block wins in can_view_profile), so return
+-- the minimum the list renders, only for people the caller
+-- themselves blocked. No looking_for/location/bio leakage.
+create or replace function public.get_blocked_profiles()
+returns table (id uuid, first_name text, age integer,
+               avatar_url text)
+language plpgsql stable security definer
+set search_path = public, private as $$
+begin
+  if auth.uid() is null then return; end if;
+  return query
+    select p.id, p.first_name, p.age, p.avatar_url
+      from public.blocks b
+      join public.profiles p on p.id = b.blocked_id
+     where b.blocker_id = auth.uid();
+end $$;
+revoke all on function public.get_blocked_profiles()
+  from public, anon;
+grant execute on function public.get_blocked_profiles()
+  to authenticated;
+
 -- ------------------------------------------------------------
 -- 10. Like eligibility (SEC-01 identity, SEC-05 DOB +
 --     completeness). Preserves SQL014 snooze + reciprocal
@@ -1928,7 +1950,11 @@ commit;
 --      tables denied or 0 rows; appeal/report/feedback ok;
 --      others cannot select D's profile/photos
 --  18. anon (no JWT): every core table select/insert denied
---  19. App smoke both accounts: register, edit, photo
+-- 19. Blocked list: A blocks B -> A rpc
+--      get_blocked_profiles() returns B id/name/age/avatar
+--      only; B rpc get_blocked_profiles() does not return A
+--      (unless B also blocked A); anon -> permission denied.
+--  20. App smoke both accounts: register, edit, photo
 --      add/replace/make-main/move/delete, swipe, like+text,
 --      match, chat text+voice, group join/chat/voice,
 --      block/unblock, report, feedback, snooze, verify
@@ -1952,7 +1978,8 @@ commit;
 --      / oracle helpers from SQL005/014/015/016/018 files.
 --   3. Drop unique indexes *_unique created here and
 --      constraints *_019; drop chance_reorder_my_photos /
---      chance_replace_my_photo; drop schema private cascade
+--      chance_replace_my_photo / get_blocked_profiles;
+--      drop schema private cascade
 --      only after policies referencing it are replaced.
 --   4. Data changes are NOT rolled back: age=NULL where DOB
 --      was null, storage_path backfill, decided_by column.

@@ -3031,17 +3031,53 @@ function settingsPanelHtml() {
       </nav>
     </aside></div>`;
 }
+function rpcMissing(error) {
+  // PostgREST: PGRST202 = function not in schema cache (SQL not run yet).
+  // Only this may fall back to the pre-SQL019 path; a real RPC error
+  // (validation, permission) must surface, never silently retry wide.
+  const msg = String(error?.message || "");
+  return error?.code === "PGRST202" || error?.code === "42883"
+    || /could not find the function|function .* does not exist/i.test(msg);
+}
+function cachedPerson(id) {
+  // Last-resort name/avatar for the blocked list when the profile row is
+  // not readable (post-SQL019 block wins over direct select): reuse what
+  // this device already legitimately loaded, never fetch wider.
+  return state.matches.find(m => m.person?.id === id)?.person
+    || state.likes.find(p => p.id === id)
+    || state.deck.find(p => p.id === id)
+    || state.groupMembers.find(m => m.user_id === id)?.person
+    || state.joinRequests.find(r => r.person?.id === id)?.person
+    || null;
+}
 async function loadBlockedProfiles() {
   if (!state.user || state.blockedProfiles !== null) return;
   state.blockedProfiles = [];
+  const ids = [...state.blockedIds];
+  if (!ids.length) return;
+  let rows = null;
   try {
-    const ids = [...state.blockedIds];
-    if (!ids.length) return;
-    const { data } = await sb.from("profiles")
-      .select("id,first_name,age,avatar_url").in("id", ids);
-    const byId = Object.fromEntries((data || []).map(p => [p.id, p]));
-    state.blockedProfiles = ids.map(id => byId[id] || { id, first_name: "Blocked person" });
-  } catch { state.blockedProfiles = [...state.blockedIds].map(id => ({ id, first_name: "Blocked person" })); }
+    // SQL019: minimal own-blocked-only RPC (id/name/age/avatar).
+    const { data, error } = await sb.rpc("get_blocked_profiles");
+    if (!error) rows = data || [];
+    else if (!rpcMissing(error)) throw error;
+  } catch { rows = null; }
+  if (rows === null) {
+    // Pre-SQL019 fallback: direct select (019 makes this return 0 rows
+    // for blocked people, which is why the RPC above is tried first).
+    try {
+      const { data } = await sb.from("profiles")
+        .select("id,first_name,age,avatar_url").in("id", ids);
+      rows = data || [];
+    } catch { rows = []; }
+  }
+  const byId = Object.fromEntries(rows.map(p => [p.id, p]));
+  state.blockedProfiles = ids.map(id => {
+    const hit = byId[id] || cachedPerson(id);
+    return hit ? { id, first_name: hit.first_name || "Blocked person",
+                   age: hit.age, avatar_url: hit.avatar_url }
+               : { id, first_name: "Blocked person" };
+  });
   if (state.view === "settings") render();
 }
 
@@ -3522,6 +3558,22 @@ function viewEdit() {
 }
 async function syncPhotoOrder() {
   const ordered = [...state.myPhotos].sort((a,b) => (a.slot ?? a.position) - (b.slot ?? b.position));
+  // SQL019: unique (user_id, slot) makes separate slot swaps collide, so
+  // Make-main / Move / Delete-renumber go through one transaction that
+  // parks slots at NULL, reassigns 0..n-1 and syncs avatar_url (pausing
+  // the verified badge only if the main path really changed).
+  if (ordered.length && ordered.every(ph => ph.id)) {
+    const { error } = await sb.rpc("chance_reorder_my_photos",
+      { p_photo_ids: ordered.map(ph => ph.id) });
+    if (!error) {
+      ordered.forEach((ph, i) => { ph.slot = i; ph.position = i; ph.is_primary = i === 0; });
+      const mainPath = ordered[0].storage_path || photoPath(ordered[0].url) || ordered[0].url;
+      if (state.profile) state.profile.avatar_url = mainPath;
+      return;
+    }
+    if (!rpcMissing(error)) throw error;
+    // Pre-SQL019: fall through to the legacy per-row updates below.
+  }
   for (let i = 0; i < ordered.length; i++) {
     const ph = ordered[i];
     const fields = { position: ph.slot ?? i, is_primary: (ph.slot ?? i) === 0 };
@@ -3558,6 +3610,29 @@ async function saveCropPhoto(btn) {
     const row = { user_id: state.user.id, storage_path: path, url: path,
       position: slot, is_primary: slot === 0, slot };
     stage = "save photo";
+    if (replace?.id) {
+      // SQL019: replace updates the row in place (unique slot + 6-cap
+      // block insert-first replace; main replace pauses verified badge
+      // and syncs avatar_url server-side). Old file removed after.
+      const { error: rpcErr } = await sb.rpc("chance_replace_my_photo",
+        { p_photo_id: replace.id, p_storage_path: path });
+      if (!rpcErr) {
+        const oldPath = replace.storage_path;
+        replace.storage_path = path; replace.url = path;
+        inserted = replace;
+        if (oldPath && oldPath !== path)
+          await sb.storage.from("profile-photos").remove([oldPath]).catch(() => {});
+        stage = "photo order";
+        await syncPhotoOrder();
+        if (c.url.startsWith("blob:")) URL.revokeObjectURL(c.url);
+        state.crop = null;
+        await loadProfile(); render(); toast("Photo saved");
+        if (slot === 0 && state.profile?.verified === false) loadDeck();
+        return;
+      }
+      if (!rpcMissing(rpcErr)) throw rpcErr;
+      // Pre-SQL019: legacy insert-new-then-delete-old below.
+    }
     let { data: ins, error } = await sb.from("profile_photos").insert(row)
       .select("id,storage_path,url,position,is_primary").single();
     if (error && /slot|column|schema cache/i.test(error.message || "")) {
@@ -4716,7 +4791,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v31" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v32" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -4891,7 +4966,7 @@ document.addEventListener("click", async e => {
         if (main?.id) { main.slot = slot; main.position = slot; }
         ph.slot = 0; ph.position = 0;
         await syncPhotoOrder(); closeSheet(); await loadProfile(); render(); toast("Main photo saved");
-      } catch (e) { toast(e.message || "Could not save photo."); } },
+      } catch (e) { await loadMyPhotos(); render(); toast(e.message || "Could not save photo."); } },
     "photo-move": async () => { const slot = Number(el.dataset.slot), dir = Number(el.dataset.dir);
       const ph = photoAtSlot(slot), other = photoAtSlot(slot + dir);
       if (!ph?.id || !other?.id) return;
@@ -4901,7 +4976,7 @@ document.addEventListener("click", async e => {
         ph.slot = slot + dir; ph.position = slot + dir;
         other.slot = slot; other.position = slot;
         await syncPhotoOrder(); closeSheet(); await loadProfile(); render(); toast("Photo moved");
-      } catch (e) { toast(e.message || "Could not save photo."); } },
+      } catch (e) { await loadMyPhotos(); render(); toast(e.message || "Could not save photo."); } },
     "photo-delete": async () => { const slot = Number(el.dataset.slot), ph = photoAtSlot(slot);
       if (!ph) return;
       if (state.myPhotos.length <= 1) return toast("Keep at least one photo.");
@@ -4914,7 +4989,8 @@ document.addEventListener("click", async e => {
         state.myPhotos.sort((a,b) => (a.slot ?? a.position) - (b.slot ?? b.position))
           .forEach((x, i) => { x.slot = i; x.position = i; });
         await syncPhotoOrder(); closeSheet(); await loadProfile(); render(); toast("Photo deleted");
-      } catch (e) { toast(e.message || "Could not delete photo."); } },
+      } catch (e) { await loadMyPhotos(); await loadProfile(); render();
+        toast(e.message || "Could not delete photo."); } },
     "crop-save": () => saveCropPhoto(el),
     "crop-cancel": () => { if (state.crop?.url?.startsWith("blob:")) URL.revokeObjectURL(state.crop.url);
       state.crop = null; render(); },
