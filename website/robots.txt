@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://sarkorbekshamshiddinov.github.io/Chance2/website/sitemap.xml
