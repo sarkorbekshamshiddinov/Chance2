@@ -3291,24 +3291,25 @@ function normalizePhotoSlots(rows) {
   // Old uploads could leave several rows at slot/position 0 (registration
   // always inserted position 0). Keep unique valid slots, move duplicates
   // to the first free slot so every photo is visible and addable slots work.
-  const seenUrl = new Set(), used = new Set(), out = [];
+  const seenUrl = new Set(), out = [];
   const sorted = [...rows].sort((a,b) =>
     (b.is_primary - a.is_primary) || ((a.slot ?? a.position ?? 9) - (b.slot ?? b.position ?? 9))
     || String(a.created_at || "").localeCompare(String(b.created_at || "")));
   for (const ph of sorted) {
     const key = ph.storage_path || ph.url;
-    if (key && seenUrl.has(key)) continue;
+    // A row with no usable path rendered as a blank filled slot while the
+    // counter said 6 of 6 (founder screenshot: empty Travel, filled You).
+    // Drop it here so count, grid and drag order always agree.
+    if (!key || seenUrl.has(key)) continue;
     seenUrl.add(key);
-    let slot = ph.slot ?? ph.position;
-    if (!Number.isInteger(slot) || slot < 0 || slot > 5 || used.has(slot)) {
-      slot = [0,1,2,3,4,5].find(x => !used.has(x));
-      if (slot === undefined) continue;
-    }
-    used.add(slot);
-    out.push({ ...ph, slot, position: slot, is_primary: slot === 0 });
+    out.push({ ...ph });
     if (out.length === 6) break;
   }
-  return out.sort((a,b) => a.slot - b.slot);
+  // Compact: order is the slot. Gaps (add at Travel with 3 photos, a
+  // dropped broken row) close up, empties only after the last photo —
+  // same rule Delete-renumber and the SQL019 reorder RPC already apply.
+  out.forEach((ph, i) => { ph.slot = i; ph.position = i; ph.is_primary = i === 0; });
+  return out;
 }
 async function ensureMainPhotoRow() {
   // Accounts from the old app may have avatar_url but no profile_photos row.
@@ -3347,7 +3348,7 @@ function photosGridHtml() {
   const count = state.myPhotos.length || (state.profile?.avatar_url ? 1 : 0);
   return `<div class="group-label">Photos</div>
     <p class="note" style="text-align:left">${count} of 6 · 4–6 best</p>
-    <div class="photo-grid">${PHOTO_SLOTS.map((label, slot) => {
+    <div class="photo-grid" id="photo-grid">${PHOTO_SLOTS.map((label, slot) => {
       const ph = photoAtSlot(slot);
       return ph
         ? `<button type="button" class="photo-slot filled" data-act="photo-menu" data-slot="${slot}" aria-label="${label} photo">
@@ -3666,6 +3667,107 @@ async function saveCropPhoto(btn) {
     btn.disabled = false;
   }
 }
+
+/* Drag photos by hand (founder request v34): long-press a filled slot
+   (touch or mouse), drag, others slide to preview the new order, drop
+   saves via syncPhotoOrder (SQL019 RPC, legacy fallback). A normal tap
+   still opens the photo menu; movement before the long-press cancels so
+   page scroll keeps working. */
+let photoDrag = null, photoDragSuppressUntil = 0, pendingPhotoOrder = null;
+function photoOrderIds() {
+  return [...state.myPhotos].sort((a,b) => (a.slot ?? a.position) - (b.slot ?? b.position)).map(ph => ph.id);
+}
+async function applyPhotoOrder(ids) {
+  const byId = new Map(state.myPhotos.map(ph => [ph.id, ph]));
+  const ordered = ids.map(id => byId.get(id)).filter(Boolean);
+  if (ordered.length !== state.myPhotos.length) throw new Error("Photo order changed. Try again.");
+  ordered.forEach((ph, i) => { ph.slot = i; ph.position = i; ph.is_primary = i === 0; });
+  state.myPhotos = ordered;
+  await syncPhotoOrder(); // RPC chance_reorder_my_photos, legacy fallback pre-019
+  await loadProfile(); render(); toast("Photo order saved");
+}
+async function dropPhotoOrder(ids) {
+  const before = photoOrderIds();
+  if (ids.join() === before.join()) { render(); return; }
+  captureEditFields();
+  // Verified badge: any drop that changes who is main needs the warning.
+  if (state.profile?.verified && ids[0] !== before[0]) {
+    pendingPhotoOrder = ids;
+    openSheet(`<h3>Change main photo?</h3>
+      <p>New main must match verified live photo. Badge pauses until checked.</p>
+      <button class="btn primary" data-act="photo-drag-confirm">Change anyway</button>
+      <button class="btn ghost" data-act="sheet-close">Keep main</button>`);
+    render(); return;
+  }
+  try { await applyPhotoOrder(ids); }
+  catch (e) { await loadMyPhotos(); render(); toast(e.message || "Could not save photo order."); }
+}
+document.addEventListener("pointerdown", e => {
+  const el = e.target.closest?.(".photo-slot.filled[data-slot]");
+  if (!el || photoDrag || e.button > 0) return;
+  const slot = Number(el.dataset.slot), ph = photoAtSlot(slot);
+  if (!ph?.id || state.myPhotos.length < 2) return;
+  const grid = el.closest(".photo-grid"); if (!grid) return;
+  const d = { el, grid, slot, id: ph.id, pointerId: e.pointerId,
+    startX: e.clientX, startY: e.clientY, active: false, timer: 0,
+    order: [...grid.querySelectorAll(".photo-slot.filled")], rects: null };
+  photoDrag = d;
+  d.timer = setTimeout(() => {
+    if (photoDrag !== d) return;
+    d.active = true;
+    d.rects = d.order.map(x => { const r = x.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height }; });
+    el.classList.add("dragging"); grid.classList.add("dragging");
+    el.style.width = d.rects[slot].width + "px"; el.style.height = d.rects[slot].height + "px";
+    try { el.setPointerCapture(d.pointerId); } catch {}
+    navigator.vibrate?.(15);
+  }, 320);
+});
+document.addEventListener("pointermove", e => {
+  const d = photoDrag; if (!d || e.pointerId !== d.pointerId) return;
+  if (!d.active) {
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 10) {
+      clearTimeout(d.timer); photoDrag = null; // scroll / tap, not a drag
+    }
+    return;
+  }
+  e.preventDefault();
+  const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
+  d.el.style.transform = `translate(${dx}px,${dy}px) scale(1.04)`;
+  // Which slot centre is the pointer nearest? That is the drop index.
+  let target = d.order.indexOf(d.el), best = Infinity;
+  d.rects.forEach((r, i) => {
+    const dist = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+    if (dist < best) { best = dist; target = i; }
+  });
+  const cur = d.order.indexOf(d.el);
+  if (target !== cur) {
+    d.order.splice(cur, 1); d.order.splice(target, 0, d.el);
+    // Slide the others to their preview slots (transform only, smooth).
+    d.order.forEach((x, i) => {
+      if (x === d.el) return;
+      const from = d.rects[Number(x.dataset.slot)], to = d.rects[i];
+      x.style.transform = `translate(${to.left - from.left}px,${to.top - from.top}px)`;
+    });
+  }
+}, { passive: false });
+function endPhotoDrag(e, cancelled) {
+  const d = photoDrag; if (!d || (e && e.pointerId !== d.pointerId)) return;
+  clearTimeout(d.timer); photoDrag = null;
+  if (!d.active) return; // plain tap: click opens the menu as before
+  photoDragSuppressUntil = Date.now() + 400;
+  const ids = d.order.map(x => photoAtSlot(Number(x.dataset.slot))?.id).filter(Boolean);
+  d.grid.classList.remove("dragging");
+  if (cancelled) { render(); return; }
+  dropPhotoOrder(ids);
+}
+document.addEventListener("pointerup", e => endPhotoDrag(e, false));
+document.addEventListener("pointercancel", e => endPhotoDrag(e, true));
+document.addEventListener("touchmove", e => { if (photoDrag?.active) e.preventDefault(); },
+  { passive: false });
+document.addEventListener("contextmenu", e => {
+  if (e.target.closest?.(".photo-slot.filled")) e.preventDefault();
+});
 function photoMenuSheet(slot) {
   const ph = photoAtSlot(slot); if (!ph) return;
   editState.photoSlot = slot;
@@ -3673,8 +3775,6 @@ function photoMenuSheet(slot) {
     ${slot !== 0 ? `<button class="menu-row" data-act="photo-make-main" data-slot="${slot}">Make main</button>` : ""}
     <button class="menu-row" data-act="photo-recrop" data-slot="${slot}">Re-crop</button>
     <button class="menu-row" data-act="photo-replace" data-slot="${slot}">Replace</button>
-    ${slot > 0 ? `<button class="menu-row" data-act="photo-move" data-slot="${slot}" data-dir="-1">Move left</button>` : ""}
-    ${slot < 5 && photoAtSlot(slot + 1) ? `<button class="menu-row" data-act="photo-move" data-slot="${slot}" data-dir="1">Move right</button>` : ""}
     <button class="menu-row danger" data-act="photo-delete" data-slot="${slot}">Delete photo</button>
     <button class="btn ghost" data-act="sheet-close">Cancel</button>`);
 }
@@ -4608,6 +4708,9 @@ document.addEventListener("click", async e => {
     state.bookSuppressUntil = 0;
     e.preventDefault(); e.stopPropagation(); return;
   }
+  if (Date.now() < photoDragSuppressUntil && e.target.closest(".photo-slot")) {
+    e.preventDefault(); e.stopPropagation(); return;
+  }
   if (Date.now() < state.suppressClickUntil && e.target.closest(".bubble[data-msg-id]")) {
     state.suppressClickUntil = 0;
     e.preventDefault(); return;
@@ -4818,7 +4921,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v33" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v34" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -4993,16 +5096,10 @@ document.addEventListener("click", async e => {
         ph.slot = 0; ph.position = 0;
         await syncPhotoOrder(); closeSheet(); await loadProfile(); render(); toast("Main photo saved");
       } catch (e) { await loadMyPhotos(); render(); toast(e.message || "Could not save photo."); } },
-    "photo-move": async () => { const slot = Number(el.dataset.slot), dir = Number(el.dataset.dir);
-      const ph = photoAtSlot(slot), other = photoAtSlot(slot + dir);
-      if (!ph?.id || !other?.id) return;
-      if ((slot === 0 || slot + dir === 0) && !el.dataset.confirmed
-          && confirmVerifiedMain("photo-move", slot, dir)) return;
-      try {
-        ph.slot = slot + dir; ph.position = slot + dir;
-        other.slot = slot; other.position = slot;
-        await syncPhotoOrder(); closeSheet(); await loadProfile(); render(); toast("Photo moved");
-      } catch (e) { await loadMyPhotos(); render(); toast(e.message || "Could not save photo."); } },
+    "photo-drag-confirm": async () => { const ids = pendingPhotoOrder; pendingPhotoOrder = null;
+      closeSheet(); if (!ids) return;
+      try { await applyPhotoOrder(ids); }
+      catch (e) { await loadMyPhotos(); render(); toast(e.message || "Could not save photo order."); } },
     "photo-delete": async () => { const slot = Number(el.dataset.slot), ph = photoAtSlot(slot);
       if (!ph) return;
       if (state.myPhotos.length <= 1) return toast("Keep at least one photo.");
@@ -5242,7 +5339,7 @@ document.addEventListener("click", async e => {
     "group-remove-member","logout","delete-confirm","edit-save",
     "chat-delete-confirm","chat-block","chat-row-block","sheet-block","group-msg-block",
     "report-reason","like-back","like-pass","like-profile-pass","like-profile-back",
-    "voice-send","chat-msg-delete","crop-save","photo-make-main","photo-move","photo-delete",
+    "voice-send","chat-msg-delete","crop-save","photo-make-main","photo-drag-confirm","photo-delete",
     "feedback-send","snooze-confirm","snooze-wake","unblock",
     "admin-assign","admin-unassign","admin-decide-confirm","appeal-submit",
   ]);
