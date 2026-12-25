@@ -151,7 +151,7 @@ const state = {
   notifyChannel: null, notifyDots: { matches:false, groups:false, likes:false },
   pushStatus: "unknown", pushBusy: false,
   moderationRole: null, accountStatus: null, moderationSetupMissing: false,
-  adminTab: "open", adminQueue: [], adminAppeals: [], adminLoading: false,
+  adminTab: "open", adminQueue: [], adminAppeals: [], adminFeedback: [], adminLoading: false,
   adminError: "", adminDecision: null, appealDraft: "",
   verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   deckReloadQueued: false, groupsReloadQueued: false, joinRequestsError: "", uploadedPath: "", chatDraft: "",
@@ -203,7 +203,7 @@ function resetUserState() {
     pwOpen: false, pwBusy: false, pwDone: false,
     notifyDots: { matches:false, groups:false, likes:false }, pushStatus: "unknown", pushBusy: false,
     moderationRole: null, accountStatus: null, moderationSetupMissing: false,
-    adminTab: "open", adminQueue: [], adminAppeals: [], adminLoading: false,
+    adminTab: "open", adminQueue: [], adminAppeals: [], adminFeedback: [], adminLoading: false,
     adminError: "", adminDecision: null, appealDraft: "",
   verification: { loaded:false, loading:false, setupMissing:false, request:null, stage:"idle", pose:"", consent:false, stream:null, blob:null, url:"", busy:false, error:"" },
   });
@@ -2637,7 +2637,11 @@ async function loadModerationQueue() {
   state.adminLoading = true; state.adminError = "";
   if (state.view === "admin") render();
   try {
-    if (state.adminTab === "appeals") {
+    if (state.adminTab === "feedback") {
+      const { data, error } = await sb.rpc("get_feedback_inbox", { p_limit: 100 });
+      if (error) throw error;
+      state.adminFeedback = Array.isArray(data) ? data : [];
+    } else if (state.adminTab === "appeals") {
       const { data, error } = await sb.rpc("get_moderation_appeals",
         { p_status: "pending", p_limit: 50 });
       if (error) throw error;
@@ -2651,7 +2655,9 @@ async function loadModerationQueue() {
   } catch (e) {
     state.adminError = /moderator only/i.test(e.message || "")
       ? "Admin access is not switched on for this account."
-      : (e.message || "Could not load the queue.");
+      : state.adminTab === "feedback" && /function|schema cache|does not exist/i.test(e.message || "")
+        ? "Feedback inbox is finishing setup (SQL020). Until then: Supabase → Table Editor → feedback."
+        : (e.message || "Could not load the queue.");
   } finally {
     state.adminLoading = false;
     if (state.view === "admin") render();
@@ -2723,6 +2729,23 @@ function adminAppealCard(item) {
     </div>` : ""}
   </article>`;
 }
+const FEEDBACK_CATEGORY_LABELS = { bug: "Bug", idea: "Idea",
+  account: "Account", other: "Something else" };
+function adminFeedbackCard(item) {
+  const person = item.user || {};
+  return `<article class="card admin-card">
+    <div class="admin-card-head"><b>${esc(FEEDBACK_CATEGORY_LABELS[item.category] || item.category)}</b>
+      <span class="tag">${esc(item.status)}</span></div>
+    <p class="note" style="text-align:left">${esc(moderationDate(item.created_at))}${item.app_version ? ` · ${esc(item.app_version)}` : ""}${item.language ? ` · ${esc(item.language)}` : ""}</p>
+    ${moderationPersonHtml(person.first_name ? person : null, "Member")}
+    <p data-user-content>${esc(item.message)}</p>
+    ${item.contact ? `<p class="note" style="text-align:left">Contact: <span data-user-content>${esc(item.contact)}</span></p>` : ""}
+    ${item.status !== "done" ? `<div class="admin-actions">
+      ${item.status === "new" ? `<button class="btn ghost small" data-act="admin-feedback-status" data-id="${esc(item.id)}" data-value="read">Mark reviewed</button>` : ""}
+      <button class="btn primary small" data-act="admin-feedback-status" data-id="${esc(item.id)}" data-value="done">Done</button>
+    </div>` : ""}
+  </article>`;
+}
 function viewAdmin() {
   if (!state.moderationRole) return `<main class="screen">
     <div class="empty"><div class="big">Admin</div>
@@ -2730,19 +2753,21 @@ function viewAdmin() {
     <button class="btn primary small" data-act="admin-back">Back</button></div></main>`;
   const tab = (value, label) => `<button data-act="admin-tab" data-value="${value}"${label === "Open" ? ' data-i18n-key="Open [[admin]]"' : ""}
     class="${state.adminTab === value ? "on" : ""}" ${state.adminTab === value ? 'aria-current="page"' : ""}>${label}</button>`;
-  const items = state.adminTab === "appeals" ? state.adminAppeals : state.adminQueue;
+  const items = state.adminTab === "appeals" ? state.adminAppeals
+    : state.adminTab === "feedback" ? state.adminFeedback : state.adminQueue;
   return `<main class="screen settings-screen admin-screen">
     <div class="topbar"><button class="icon-btn" data-act="admin-back" aria-label="Back">←</button>
       ${logo(true)}<button class="btn ghost small" data-act="admin-refresh">Refresh</button></div>
     <h2 class="account-title">Admin</h2>
-    <p class="note" style="text-align:left">Moderation queue · ${esc(state.moderationRole)}</p>
-    <div class="subtabs admin-tabs">${tab("open","Open")}${tab("reviewing","Reviewing")}${tab("actioned","Actioned")}${tab("dismissed","Dismissed")}${tab("appeals","Appeals")}</div>
+    <p class="note" style="text-align:left">${state.adminTab === "feedback" ? "Feedback inbox" : "Moderation queue"} · ${esc(state.moderationRole)}</p>
+    <div class="subtabs admin-tabs">${tab("open","Open")}${tab("reviewing","Reviewing")}${tab("actioned","Actioned")}${tab("dismissed","Dismissed")}${tab("appeals","Appeals")}${tab("feedback","Feedback")}</div>
     ${state.adminError ? `<div class="empty"><div class="big">Could not load</div><p class="note">${esc(state.adminError)}</p>
       <button class="btn primary small" data-act="admin-refresh">Try again</button></div>`
     : state.adminLoading ? `<div class="empty"><div class="big">Loading…</div></div>`
     : items.length ? `<div class="admin-list">${items.map(item =>
-        state.adminTab === "appeals" ? adminAppealCard(item) : adminReportCard(item)).join("")}</div>`
-    : `<div class="empty"><div class="big">Nothing here</div><p class="note">No ${state.adminTab === "appeals" ? "appeals" : "reports"} waiting.</p></div>`}
+        state.adminTab === "appeals" ? adminAppealCard(item)
+        : state.adminTab === "feedback" ? adminFeedbackCard(item) : adminReportCard(item)).join("")}</div>`
+    : `<div class="empty"><div class="big">Nothing here</div><p class="note">No ${state.adminTab === "appeals" ? "appeals" : state.adminTab === "feedback" ? "feedback" : "reports"} waiting.</p></div>`}
   </main>`;
 }
 function moderationDecisionSheet() {
@@ -5059,7 +5084,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v37" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v38" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
@@ -5072,6 +5097,15 @@ document.addEventListener("click", async e => {
     "admin-back": () => backToSettingsPanel(),
     "admin-tab": () => { state.adminTab = el.dataset.value; render(); loadModerationQueue(); },
     "admin-refresh": () => loadModerationQueue(),
+    "admin-feedback-status": async () => {
+      const { error } = await sb.rpc("set_feedback_status",
+        { p_feedback_id: el.dataset.id, p_status: el.dataset.value });
+      if (error) return toast(/function|schema cache|does not exist/i.test(error.message || "")
+        ? "Feedback inbox is finishing setup (SQL020)." : (error.message || "Could not update."));
+      const item = state.adminFeedback.find(f => f.id === el.dataset.id);
+      if (item) item.status = el.dataset.value;
+      render(); toast(el.dataset.value === "done" ? "Feedback done" : "Marked reviewed");
+    },
     "admin-assign": async () => {
       const { error } = await sb.rpc("assign_moderation_report", {
         p_source: el.dataset.source, p_report_id: el.dataset.id, p_assign_to_me: true });
