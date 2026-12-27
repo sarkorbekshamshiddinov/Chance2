@@ -1103,6 +1103,24 @@ async function uploadPhoto() {
   if (rowErr) { await cleanupUploaded(); throw rowErr; }
   return path;
 }
+/* Save own profile without PostgREST upsert. SQL019 grants column-level
+   INSERT/UPDATE on every registration field, but deliberately no SELECT
+   on date_of_birth (private) or last_active_at. An upsert compiles to
+   INSERT ... ON CONFLICT DO UPDATE SET x = excluded.x, and reading
+   excluded.x needs SELECT privilege on x — so Create profile failed
+   with "permission denied for table profiles" for new users (2026-12-27).
+   Plain INSERT, then plain UPDATE on the auto-created row (23505),
+   needs only the INSERT/UPDATE grants and keeps date_of_birth private.
+   Same pattern as saveSwipe's user_likes fallback. */
+async function saveProfileFields(fields) {
+  const { error } = await sb.from("profiles").insert(fields);
+  if (!error) return null;
+  if (error.code !== "23505") return error;
+  const { id, ...rest } = fields;
+  const { error: updErr } = await sb.from("profiles")
+    .update(rest).eq("id", id);
+  return updErr || null;
+}
 async function finishRegistration(btn) {
   const r = state.reg, err = $("#r-error");
   btn.disabled = true; btn.textContent = tr("Saving…");
@@ -1116,7 +1134,7 @@ async function finishRegistration(btn) {
       bio: r.bio || null, studies_work: r.studies_work || null,
       avatar_url: avatar, last_active_at: new Date().toISOString(),
     };
-    const { error } = await sb.from("profiles").upsert(fields, { onConflict: "id" });
+    const error = await saveProfileFields(fields);
     if (error) {
       if (/column|schema cache/i.test(error.message || "")) {
         state.migrationMissing = true;
@@ -4111,7 +4129,7 @@ async function saveEdit(btn) {
   }
   btn.disabled = true;
   try {
-    const { error } = await sb.from("profiles").upsert(fields, { onConflict: "id" });
+    const error = await saveProfileFields(fields);
     if (error) throw error;
     await loadProfile();
     initEdit();
@@ -5230,7 +5248,7 @@ document.addEventListener("click", async e => {
       const { error } = await sb.from("feedback").insert({
         user_id: state.user.id, category: fb.category, message: fb.message.trim(),
         contact: fb.contact.trim() || null,
-        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v44" });
+        language: window.ChanceI18n ? window.ChanceI18n.lang : "en", app_version: "v45" });
       if (error) { $("#fb-error").textContent = /feedback|relation|schema cache|does not exist/i.test(error.message || "")
         ? "Feedback is finishing setup. Try again later." : (error.message || "Feedback not sent."); return; }
       state.feedbackDraft = { category: "", message: "", contact: "" };
